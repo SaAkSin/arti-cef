@@ -785,19 +785,26 @@ type
   CefAppProtocol = objcprotocol(CrAppControlProtocol)
   end;
 
-  { Takes the place of the class of the application object. It has no fields, so the object keeps
-    its size. }
+  { Never used itself. NSApplication gets its methods. }
   TArtiCefApplication = objcclass(NSApplication, CefAppProtocol)
     function isHandlingSendEvent: ObjCBOOL;
     procedure setHandlingSendEvent(value: ObjCBOOL);
-    procedure sendEvent(theEvent: NSEvent); override;
   end;
+
+  TSendEvent = procedure(Self: id; Command: SEL; Event: NSEvent); cdecl;
+
+function class_addProtocol(Cls, Protocol: Pointer): ObjCBOOL; cdecl; external 'objc';
+function class_addMethod(Cls: Pointer; Name: SEL; Code: Pointer; Types: PAnsiChar): ObjCBOOL;
+  cdecl; external 'objc';
+function class_getInstanceMethod(Cls: Pointer; Name: SEL): Pointer; cdecl; external 'objc';
+function method_getImplementation(Method: Pointer): Pointer; cdecl; external 'objc';
+function method_getTypeEncoding(Method: Pointer): PAnsiChar; cdecl; external 'objc';
+function method_setImplementation(Method, Code: Pointer): Pointer; cdecl; external 'objc';
+function objc_getProtocol(Name: PAnsiChar): Pointer; cdecl; external 'objc';
 
 var
   HandlesEvent: Boolean = False;
-
-function object_setClass(Obj: Pointer; Cls: Pointer): Pointer; cdecl;
-  external 'objc' name 'object_setClass';
+  SendEventBefore: TSendEvent = nil;
 
 function TArtiCefApplication.isHandlingSendEvent: ObjCBOOL;
 begin
@@ -809,26 +816,44 @@ begin
   HandlesEvent := value;
 end;
 
-procedure TArtiCefApplication.sendEvent(theEvent: NSEvent);
+procedure SendEvent(Self: id; Command: SEL; Event: NSEvent); cdecl;
 var
   Before: Boolean;
 begin
   Before := HandlesEvent;
   HandlesEvent := True;
   try
-    inherited sendEvent(theEvent);
+    SendEventBefore(Self, Command, Event);
   finally
     HandlesEvent := Before;
   end;
 end;
 
+{ The class of the object stays as it is. macOS watches the application object, which gives it a
+  class of its own, and the program would end when that one is replaced. }
 procedure AddCrDelegate;
 var
-  App: NSApplication;
+  Target, Source, Method: Pointer;
+
+  procedure Add(Name: SEL);
+  begin
+    Method := class_getInstanceMethod(Source, Name);
+    class_addMethod(Target, Name, method_getImplementation(Method),
+      method_getTypeEncoding(Method));
+  end;
+
 begin
-  App := NSApplication.sharedApplication;
-  if not App.isKindOfClass(TArtiCefApplication.classClass) then
-    object_setClass(App, TArtiCefApplication.classClass);
+  if Assigned(SendEventBefore) then
+    Exit;
+  Target := Pointer(NSApplication.classClass);
+  Source := Pointer(TArtiCefApplication.classClass);
+  Add(objcselector('isHandlingSendEvent'));
+  Add(objcselector('setHandlingSendEvent:'));
+  class_addProtocol(Target, objc_getProtocol('CefAppProtocol'));
+  Method := class_getInstanceMethod(Target, objcselector('sendEvent:'));
+  { Known before the change, so that no event finds it missing }
+  Pointer(SendEventBefore) := method_getImplementation(Method);
+  method_setImplementation(Method, @SendEvent);
 end;
 
 type

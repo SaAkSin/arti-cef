@@ -3,8 +3,9 @@ unit CefStart;
 
 interface
 
-{ Returns False when Chromium cannot run. The user has seen why then. }
-function StartCef: Boolean;
+{ Returns False when Chromium cannot run. The user has seen why then. TOsrBrowserWindow, which
+  paints the page itself, needs OffScreen. }
+function StartCef(OffScreen: Boolean = False): Boolean;
 procedure StopCef;
 
 implementation
@@ -19,7 +20,7 @@ begin
     GlobalCEFWorkScheduler.ScheduleMessagePumpWork(Delay);
 end;
 
-function StartCef: Boolean;
+function StartCef(OffScreen: Boolean): Boolean;
 begin
   {$ifdef DARWIN}
   AddCrDelegate;
@@ -30,6 +31,7 @@ begin
   GlobalCEFApp.ExternalMessagePump := True;
   GlobalCEFApp.MultiThreadedMessageLoop := False;
   GlobalCEFApp.OnScheduleMessagePumpWork := WorkIsWaiting;
+  GlobalCEFApp.WindowlessRenderingEnabled := OffScreen;
   { Cookies and the like are kept here. Two programs cannot share a folder. }
   GlobalCEFApp.RootCache := UTF8Decode(IncludeTrailingPathDelimiter(GetAppConfigDir(False)) +
     'cef');

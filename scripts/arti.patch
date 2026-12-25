@@ -36,7 +36,7 @@ index 1b18b9e..235c633 100644
  
    inherited Create;
 diff --git a/src/ucefapplicationcore.pas b/src/ucefapplicationcore.pas
-index 6d78b4f..d97c6b1 100644
+index 6d78b4f..7ceda74 100644
 --- a/src/ucefapplicationcore.pas
 +++ b/src/ucefapplicationcore.pas
 @@ -24,7 +24,7 @@ uses
@@ -65,7 +65,7 @@ index 6d78b4f..d97c6b1 100644
      {$ELSE}
        TlHelp32, {$IFDEF MSWINDOWS}PSAPI,{$ENDIF}
      {$ENDIF}
-@@ -3120,8 +3121,16 @@ procedure TCefApplicationCore.DoMessageLoopWork;
+@@ -3120,8 +3121,19 @@ procedure TCefApplicationCore.DoMessageLoopWork;
  begin
    if FLibLoaded and
       not(FMultiThreadedMessageLoop) and
@@ -77,14 +77,58 @@ index 6d78b4f..d97c6b1 100644
 +    // this again. CEF does not allow that. The scheduler comes back later anyway.
 +    try
 +      FDoingWork := True;
++      {$IFDEF LINUX}CefAtWork := True;{$ENDIF}
 +      cef_do_message_loop_work();
++      {$IFDEF LINUX}CefShareEvents;{$ENDIF}
 +    finally
 +      FDoingWork := False;
++      {$IFDEF LINUX}CefAtWork := False;{$ENDIF}
 +    end;
  end;
  
  procedure TCefApplicationCore.RunMessageLoop;
-@@ -3601,11 +3610,7 @@ begin
+@@ -3129,7 +3141,13 @@ begin
+   if FLibLoaded and
+      not(FMultiThreadedMessageLoop) and
+      not(FExternalMessagePump) then
+-    cef_run_message_loop();
++    // Changed for Arti Studio: see CefBeforeSources
++    try
++      {$IFDEF LINUX}CefAtWork := True;{$ENDIF}
++      cef_run_message_loop();
++    finally
++      {$IFDEF LINUX}CefAtWork := False;{$ENDIF}
++    end;
+ end;
+ 
+ procedure TCefApplicationCore.QuitMessageLoop;
+@@ -3434,8 +3452,25 @@ begin
+         InitializeSettings(FAppSettings);
+         InitializeCefMainArgs(TempArgs);
+ 
++        {$IFDEF LINUX}
++        if not(FMultiThreadedMessageLoop) then
++          begin
++            // Added for Arti Studio
++            CefShareEvents;
++            CefBeforeSources;
++          end;
++        {$ENDIF}
++
+         if (cef_initialize(@TempArgs, @FAppSettings, aApp.Wrap, FWindowsSandboxInfo) <> 0) then
+           begin
++            {$IFDEF LINUX}
++            if not(FMultiThreadedMessageLoop) then
++              begin
++                // Added for Arti Studio
++                CefAfterSources;
++                CefShareEvents;
++              end;
++            {$ENDIF}
+             Result  := True;
+             FStatus := asInitialized;
+           end
+@@ -3601,11 +3636,7 @@ begin
  
        {$IFDEF LINUX}
          {$IFDEF FPC}
@@ -97,7 +141,7 @@ index 6d78b4f..d97c6b1 100644
          {$ELSE}
          // TO-DO: Find a way to show message boxes in FMXLinux
          {$ENDIF}
-@@ -3613,7 +3618,7 @@ begin
+@@ -3613,7 +3644,7 @@ begin
  
        {$IFDEF MACOSX}
          {$IFDEF FPC}
@@ -107,7 +151,7 @@ index 6d78b4f..d97c6b1 100644
          ShowMessageCF('Error', aError, 10);
          {$ENDIF}
 diff --git a/src/ucefbrowserbitmap.pas b/src/ucefbrowserbitmap.pas
-index 81d3d9b..f1a62b3 100644
+index 81d3d9b..5887fd7 100644
 --- a/src/ucefbrowserbitmap.pas
 +++ b/src/ucefbrowserbitmap.pas
 @@ -12,8 +12,8 @@ uses
@@ -121,6 +165,15 @@ index 81d3d9b..f1a62b3 100644
      {$IFNDEF MSWINDOWS}, SyncObjs{$ENDIF};
    {$ENDIF}
  
+@@ -90,7 +90,7 @@ function TCEFBrowserBitmap.GetBufferBits : pointer;
+ begin
+   {$warnings off}
+   if (Height <> 0) then
+-    Result := Scanline[pred(Height)]
++    Result := Scanline[0]
+    else
+     Result := nil;
+   {$warnings on}
 @@ -142,11 +142,7 @@ procedure TCEFBrowserBitmap.BufferDraw(const aBitmap : TBitmap; const aSrcRect,
  begin
    if (aBitmap <> nil) then
@@ -170,7 +223,7 @@ index 59d6758..dfe3318 100644
 -
  end.
 diff --git a/src/ucefbrowserwindow.pas b/src/ucefbrowserwindow.pas
-index 4f4c10b..070f78d 100644
+index 4f4c10b..4a89d4d 100644
 --- a/src/ucefbrowserwindow.pas
 +++ b/src/ucefbrowserwindow.pas
 @@ -7,11 +7,11 @@ interface
@@ -277,7 +330,15 @@ index 4f4c10b..070f78d 100644
    {$ENDIF}{$ENDIF}
    if Assigned(FOnBrowserCreated) then
      FOnBrowserCreated(Self);
-@@ -649,7 +646,6 @@ constructor TBrowserWindow.Create(AOwner: TComponent);
+@@ -642,14 +639,13 @@ end;
+ 
+ procedure TBrowserWindow.DoOnFocus(Data: PtrInt);
+ begin
+-  SetFocus;
++  if CanFocus then SetFocus; // Changed for Arti Studio
+ end;
+ 
+ constructor TBrowserWindow.Create(AOwner: TComponent);
  begin
    FChromiumWrapper := TChromiumWrapper.Create(Self);
    inherited Create(AOwner);
@@ -1103,7 +1164,7 @@ index 6db77b5..0864c97 100644
    {$ENDIF}
    uCEFTypes;
 diff --git a/src/uceflinkedwincontrolbase.pas b/src/uceflinkedwincontrolbase.pas
-index fb92147..60c726b 100644
+index fb92147..2afa5c9 100644
 --- a/src/uceflinkedwincontrolbase.pas
 +++ b/src/uceflinkedwincontrolbase.pas
 @@ -18,8 +18,8 @@ uses
@@ -1117,28 +1178,41 @@ index fb92147..60c726b 100644
    {$ENDIF}
    uCEFWinControl, uCEFChromium;
  
-@@ -43,7 +43,7 @@ type
+@@ -43,7 +43,10 @@ type
        {$IFDEF FPC}
        procedure SetVisible(Value: Boolean); override;
        {$ENDIF}
 -      function  GetChildWindowHandle : {$IFNDEF MSWINDOWS}{$IFDEF FPC}LclType.{$ENDIF}{$ENDIF}THandle; override;
 +      function  GetChildWindowHandle : TCefWindowHandle; override;
++      {$IFDEF LINUX}
++      procedure GiveKeysToBrowser; override; // Added for Arti Studio
++      {$ENDIF}
        {$IFDEF MSWINDOWS}
        procedure WndProc(var aMessage: TMessage); override;
        {$ENDIF}
-@@ -68,6 +68,11 @@ type
+@@ -68,6 +71,21 @@ type
  
  implementation
  
 +{$IFDEF LINUX}
 +uses
 +  uCEFMiscFunctions;
++
++// Added for Arti Studio
++procedure TCEFLinkedWinControlBase.GiveKeysToBrowser;
++begin
++  if (Chromium <> nil) and Chromium.Initialized then
++    begin
++      Chromium.SetFocus(True);
++      CefGiveKeys(Chromium.WindowHandle);
++    end;
++end;
 +{$ENDIF}
 +
  { TCEFLinkedWinControlBase }
  
  constructor TCEFLinkedWinControlBase.Create(AOwner: TComponent);
-@@ -127,7 +132,7 @@ begin
+@@ -127,7 +145,7 @@ begin
  end;
  {$ENDIF}
  
@@ -1147,7 +1221,7 @@ index fb92147..60c726b 100644
  begin
    Result := 0;
  
-@@ -187,11 +192,8 @@ begin
+@@ -187,11 +205,8 @@ begin
       (Chromium <> nil) and
       Chromium.Initialized then
      begin
@@ -1995,7 +2069,7 @@ index e5f1845..f294019 100644
    {$ENDIF}
    uCEFTypes, uCEFInterfaces, uCEFViewsFrameworkEvents;
 diff --git a/src/ucefwincontrol.pas b/src/ucefwincontrol.pas
-index 1e98d7f..6f03f2b 100644
+index 1e98d7f..ccd747b 100644
 --- a/src/ucefwincontrol.pas
 +++ b/src/ucefwincontrol.pas
 @@ -18,10 +18,10 @@ uses
@@ -2007,20 +2081,33 @@ index 1e98d7f..6f03f2b 100644
      {$IFDEF FPC}
        {$IF DEFINED(LCLQT) OR DEFINED(LCLQT5) OR DEFINED(LCLQT6) OR DEFINED(LCLGTK3)}, ExtCtrls{$IFEND}
 -      , LCLProc, LCLType, LCLIntf, LResources, InterfaceBase {$IFDEF MACOSX}, CocoaAll{$ENDIF}
-+      , uCEFTypes, uCEFArtiVcl {$IFDEF MACOSX}, CocoaAll{$ENDIF}
++      , uCEFTypes, uCEFArtiVcl {$IFDEF LINUX}, uCEFArti{$ENDIF} {$IFDEF MACOSX}, CocoaAll{$ENDIF}
      {$ENDIF}
      ;
    {$ENDIF}
-@@ -32,7 +32,7 @@ type
+@@ -32,10 +32,20 @@ type
    /// </summary>
    TCEFWinControl = class({$IF DEFINED(LCLQT) OR DEFINED(LCLQT5) OR DEFINED(LCLQT6) OR DEFINED(LCLGTK3)}TCustomPanel{$ELSE}TWinControl{$IFEND})
      protected
 -      function  GetChildWindowHandle : {$IFNDEF MSWINDOWS}{$IFDEF FPC}LclType.{$ENDIF}{$ENDIF}THandle; virtual;
 +      function  GetChildWindowHandle : TCefWindowHandle; virtual;
        procedure Resize; override;
++      {$IFDEF LINUX}
++      // Added for Arti Studio: Chromium has an X11 window of its own, and GTK does not know who should have the keys.
++      procedure DoEnter; override;
++      procedure DoExit; override;
++      procedure KeysArrived(Data : PtrInt);
++      procedure GiveKeysToBrowser; virtual;
++      {$ENDIF}
  
      public
-@@ -47,7 +47,7 @@ type
++      {$IFDEF LINUX}
++      destructor  Destroy; override;
++      {$ENDIF}
+       /// <summary>
+       /// Take a snapshot of the browser contents into aBitmap. This function only works in Windows without hardware acceleration.
+       /// </summary>
+@@ -47,7 +57,7 @@ type
        /// <summary>
        /// Exposes the CreateHandle procedure to create the Handle at any time.
        /// </summary>
@@ -2029,7 +2116,7 @@ index 1e98d7f..6f03f2b 100644
        /// <summary>
        /// Invalidate the child windows created by the browser.
        /// </summary>
-@@ -65,7 +65,7 @@ type
+@@ -65,7 +75,7 @@ type
        /// <summary>
        /// Handle of the first child window created by the browser.
        /// </summary>
@@ -2038,7 +2125,7 @@ index 1e98d7f..6f03f2b 100644
  
      published
        property  Align;
-@@ -78,16 +78,9 @@ type
+@@ -78,16 +88,9 @@ type
        property  Enabled;
        property  ShowHint;
        property  Hint;
@@ -2055,7 +2142,7 @@ index 1e98d7f..6f03f2b 100644
        {$IFNDEF FPC}
        property  OnCanResize;
        {$ENDIF}
-@@ -95,7 +88,6 @@ type
+@@ -95,7 +98,6 @@ type
        property  Touch;
        property  OnGesture;
        {$ENDIF}
@@ -2063,7 +2150,7 @@ index 1e98d7f..6f03f2b 100644
        {$IFDEF DELPHI12_UP}
        property  ParentDoubleBuffered;
        {$ENDIF}
-@@ -107,7 +99,7 @@ implementation
+@@ -107,7 +109,7 @@ implementation
  {$IFDEF LCLQT5}uses qtwidgets, qt5;{$ENDIF}
  {$IFDEF LCLQT6}uses qtwidgets, qt6;{$ENDIF}
  
@@ -2072,7 +2159,7 @@ index 1e98d7f..6f03f2b 100644
  begin
    {$IFDEF MSWINDOWS}
    if not(csDesigning in ComponentState) and HandleAllocated then
-@@ -119,7 +111,7 @@ end;
+@@ -119,7 +121,7 @@ end;
  
  procedure TCEFWinControl.CreateHandle;
  begin
@@ -2081,7 +2168,7 @@ index 1e98d7f..6f03f2b 100644
  end;
  
  {$IF DEFINED(LCLQT) OR DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
-@@ -133,7 +125,7 @@ end;
+@@ -133,7 +135,7 @@ end;
  procedure TCEFWinControl.InvalidateChildren;
  begin
    if HandleAllocated then
@@ -2090,6 +2177,56 @@ index 1e98d7f..6f03f2b 100644
  end;
  
  procedure TCEFWinControl.UpdateSize;
+@@ -215,6 +217,49 @@ begin
+   {$ENDIF}
+ end;
+ 
++{$IFDEF LINUX}
++procedure KeysCame(Data : Pointer);
++begin
++  // GTK is still at work on the event.
++  Application.QueueAsyncCall(@TCEFWinControl(Data).KeysArrived, 0);
++end;
++
++destructor TCEFWinControl.Destroy;
++begin
++  CefUnwatchKeys(self);
++  Application.RemoveAsyncCalls(self);
++  inherited Destroy;
++end;
++
++procedure TCEFWinControl.KeysArrived(Data : PtrInt);
++begin
++  if Focused and HandleAllocated and CefMissesKeys(Handle) then GiveKeysToBrowser;
++end;
++
++procedure TCEFWinControl.GiveKeysToBrowser;
++begin
++  // Only the descendants know the browser.
++end;
++
++procedure TCEFWinControl.DoEnter;
++begin
++  inherited DoEnter;
++
++  if not(csDesigning in ComponentState) then
++    begin
++      CefWatchKeys(Handle, @KeysCame, self);
++      Application.QueueAsyncCall(@KeysArrived, 0);
++    end;
++end;
++
++procedure TCEFWinControl.DoExit;
++begin
++  if not(csDesigning in ComponentState) and HandleAllocated then
++    CefTakeKeysBack(Handle);
++  inherited DoExit;
++end;
++{$ENDIF}
++
+ procedure TCEFWinControl.Resize;
+ begin
+   inherited Resize;
 diff --git a/src/ucefwindowcomponent.pas b/src/ucefwindowcomponent.pas
 index 1b6e8f2..57d49ae 100644
 --- a/src/ucefwindowcomponent.pas
