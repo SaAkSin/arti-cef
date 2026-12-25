@@ -10,7 +10,7 @@ program CefHelper;
 {$mode delphi}{$H+}
 
 uses
-  {$ifdef DARWIN}uCEFArti,{$endif} uCEFApplicationCore;
+  {$ifdef DARWIN}SysUtils, uCEFArti,{$endif} uCEFApplicationCore;
 
 begin
   {$ifdef DARWIN}
@@ -19,8 +19,14 @@ begin
     Halt(2);
   {$endif}
   GlobalCEFApp := TCefApplicationCore.Create;
+  { Chromium starts many of these, and starts them again. The user must not see a window for each. }
+  GlobalCEFApp.ShowMessageDlg := False;
   {$ifdef DARWIN}
   GlobalCEFApp.InitLibLocationFromArgs;
+  { From Name.app/Contents/Frameworks/Name Helper.app/Contents/MacOS/Name Helper }
+  if GlobalCEFApp.FrameworkDirPath = '' then
+    GlobalCEFApp.FrameworkDirPath := UTF8Decode(ExpandFileName(ExtractFilePath(ParamStr(0)) +
+      '../../../Chromium Embedded Framework.framework'));
   {$endif}
   GlobalCEFApp.StartSubProcess;
   DestroyGlobalCEFApp;

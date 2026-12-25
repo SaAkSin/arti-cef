@@ -4,8 +4,8 @@ unit CefStart;
 interface
 
 { Returns False when Chromium cannot run. The user has seen why then. TOsrBrowserWindow, which
-  paints the page itself, needs OffScreen. }
-function StartCef(OffScreen: Boolean = False): Boolean;
+  paints the page itself, needs OffScreen. With Quiet there is no window for an error. }
+function StartCef(OffScreen: Boolean = False; Quiet: Boolean = False): Boolean;
 procedure StopCef;
 
 implementation
@@ -20,7 +20,7 @@ begin
     GlobalCEFWorkScheduler.ScheduleMessagePumpWork(Delay);
 end;
 
-function StartCef(OffScreen: Boolean): Boolean;
+function StartCef(OffScreen, Quiet: Boolean): Boolean;
 begin
   {$ifdef DARWIN}
   AddCrDelegate;
@@ -28,6 +28,7 @@ begin
   { The event loop of the VCL stays in charge, and gives Chromium its turns. }
   GlobalCEFWorkScheduler := TCEFWorkScheduler.Create(nil);
   GlobalCEFApp := TCefApplication.Create;
+  GlobalCEFApp.ShowMessageDlg := not Quiet;
   GlobalCEFApp.ExternalMessagePump := True;
   GlobalCEFApp.MultiThreadedMessageLoop := False;
   GlobalCEFApp.OnScheduleMessagePumpWork := WorkIsWaiting;

@@ -267,7 +267,7 @@ end;
 
 begin
   Page := UTF8Decode('file://' + ParamStr(1));
-  if StartCef(True) then
+  if StartCef(True, True) then
   begin
     Application.Initialize;
     Application.CreateForm(TTestForm, Form);
@@ -275,7 +275,7 @@ begin
     FreeAndNil(Form);
   end
   else
-    Check('Chromium starts', False);
+    Check('Chromium starts: ' + UTF8Encode(GlobalCEFApp.LastErrorMessage), False);
   StopCef;
   Check(StepNames[stClose], Finished);
   if Failed > 0 then
