@@ -36,7 +36,7 @@ index 1b18b9e..235c633 100644
  
    inherited Create;
 diff --git a/src/ucefapplicationcore.pas b/src/ucefapplicationcore.pas
-index 6d78b4f..7ceda74 100644
+index 6d78b4f..d872582 100644
 --- a/src/ucefapplicationcore.pas
 +++ b/src/ucefapplicationcore.pas
 @@ -24,7 +24,7 @@ uses
@@ -102,7 +102,20 @@ index 6d78b4f..7ceda74 100644
  end;
  
  procedure TCefApplicationCore.QuitMessageLoop;
-@@ -3434,8 +3452,25 @@ begin
+@@ -3175,6 +3193,12 @@ begin
+   if (FForcedDeviceScaleFactor <> 0) then
+     FDeviceScaleFactor := FForcedDeviceScaleFactor
+    else
++    {$IFDEF DARWIN}
++    // Changed for Arti Studio: macOS ends a helper in the sandbox that asks for the screen.
++    if (ParseProcessType <> ptBrowser) then
++      FDeviceScaleFactor := 1
++     else
++    {$ENDIF}
+     FDeviceScaleFactor := GetDeviceScaleFactor;
+ end;
+ 
+@@ -3434,8 +3458,25 @@ begin
          InitializeSettings(FAppSettings);
          InitializeCefMainArgs(TempArgs);
  
@@ -128,7 +141,7 @@ index 6d78b4f..7ceda74 100644
              Result  := True;
              FStatus := asInitialized;
            end
-@@ -3601,11 +3636,7 @@ begin
+@@ -3601,11 +3642,7 @@ begin
  
        {$IFDEF LINUX}
          {$IFDEF FPC}
@@ -141,7 +154,7 @@ index 6d78b4f..7ceda74 100644
          {$ELSE}
          // TO-DO: Find a way to show message boxes in FMXLinux
          {$ENDIF}
-@@ -3613,7 +3644,7 @@ begin
+@@ -3613,7 +3650,7 @@ begin
  
        {$IFDEF MACOSX}
          {$IFDEF FPC}
@@ -1311,7 +1324,7 @@ index a433576..7f08f26 100644
 -
  end.
 diff --git a/src/ucefmiscfunctions.pas b/src/ucefmiscfunctions.pas
-index 9073adb..d0302df 100644
+index 9073adb..7954ffe 100644
 --- a/src/ucefmiscfunctions.pas
 +++ b/src/ucefmiscfunctions.pas
 @@ -31,7 +31,7 @@ uses
@@ -1323,7 +1336,17 @@ index 9073adb..d0302df 100644
      {$IFDEF LINUXFPC}
        {$IFDEF LCLGTK2}gtk2proc, gtk2int, Gtk2Def, gdk2x, Gtk2Extra,{$ENDIF}
        {$IFDEF LCLGTK3}LazGLib2,{$ENDIF}
-@@ -3349,20 +3349,8 @@ begin
+@@ -2613,7 +2613,8 @@ begin
+   if copy(Result, Length(Result) + 1 - Length(MAC_APP_POSTFIX) - Length(MAC_APP_SUBPATH)) = MAC_APP_POSTFIX + MAC_APP_SUBPATH then
+     SetLength(Result, Length(Result) - Length(MAC_APP_SUBPATH));
+ 
+-  Result := CreateAbsolutePath(Result, GetCurrentDirUTF8);
++  // Changed for Arti Studio: without LazFileUtils.
++  Result := ExpandFileName(Result);
+   {$ELSE}
+   if Result.Contains(MAC_APP_POSTFIX + MAC_APP_SUBPATH) then
+     Result := Result.Remove(Result.IndexOf(MAC_APP_SUBPATH));
+@@ -3349,20 +3350,8 @@ begin
  
    {$IFDEF LINUX}
      {$IFDEF FPC}
@@ -1395,7 +1418,7 @@ index ccc6864..38bc64f 100644
  {$ELSE}
  {$IFDEF DELPHI22_UP}
 diff --git a/src/ucefosrbrowserwindow.pas b/src/ucefosrbrowserwindow.pas
-index ca4052c..35156c3 100644
+index ca4052c..e2b51ef 100644
 --- a/src/ucefosrbrowserwindow.pas
 +++ b/src/ucefosrbrowserwindow.pas
 @@ -9,16 +9,13 @@
@@ -1643,7 +1666,7 @@ index ca4052c..35156c3 100644
    TempEvent.x         := TempPoint.x;
    TempEvent.y         := TempPoint.y;
    {$IFDEF MSWINDOWS}
-@@ -766,14 +743,11 @@ begin
+@@ -766,66 +743,70 @@ begin
    FLastKeyDown := Key;
    if (Key <> 0) and (Chromium <> nil) then
      begin
@@ -1660,7 +1683,8 @@ index ca4052c..35156c3 100644
        TempKeyEvent.is_system_key           := ord(False);
        TempKeyEvent.character               := #0;
        TempKeyEvent.unmodified_character    := #0;
-@@ -781,51 +755,57 @@ begin
+       TempKeyEvent.focus_on_editable_field := ord(False);
++      {$IFDEF DARWIN}CefCompleteKey(TempKeyEvent);{$ENDIF} // Changed for Arti Studio
  
        Chromium.SendKeyEvent(@TempKeyEvent);
  
@@ -1750,7 +1774,7 @@ index ca4052c..35156c3 100644
  end;
  
  procedure TOsrBrowserWindow.KeyUp(var Key: Word; Shift: TShiftState);
-@@ -843,6 +823,7 @@ begin
+@@ -843,6 +824,7 @@ begin
  
    if (Key <> 0) and (Chromium <> nil) then
      begin
@@ -1758,7 +1782,15 @@ index ca4052c..35156c3 100644
        TempKeyEvent.kind                    := CEF_KEY_EVENT_KEYUP;
        TempKeyEvent.modifiers               := getModifiers(Shift);
        TempKeyEvent.windows_key_code        := Key;
-@@ -858,7 +839,6 @@ begin
+@@ -851,6 +833,7 @@ begin
+       TempKeyEvent.character               := #0;
+       TempKeyEvent.unmodified_character    := #0;
+       TempKeyEvent.focus_on_editable_field := ord(False);
++      {$IFDEF DARWIN}CefCompleteKey(TempKeyEvent);{$ENDIF} // Changed for Arti Studio
+ 
+       Chromium.SendKeyEvent(@TempKeyEvent);
+     end;
+@@ -858,7 +841,6 @@ begin
    inherited KeyUp(Key, Shift);
  end;
  
@@ -1766,7 +1798,7 @@ index ca4052c..35156c3 100644
  procedure TOsrBrowserWindow.DoOnIMECancelComposition;
  begin
    inherited DoOnIMECancelComposition;
-@@ -879,14 +859,6 @@ begin
+@@ -879,14 +861,6 @@ begin
    inherited DoOnIMESetComposition(aText, underlines, replacement_range, selection_range);
    Chromium.IMESetComposition(aText, underlines, @replacement_range, @selection_range);
  end;
@@ -1781,7 +1813,7 @@ index ca4052c..35156c3 100644
  
  procedure TOsrBrowserWindow.DoOnCreated(Sender: TObject);
  begin
-@@ -926,8 +898,9 @@ begin
+@@ -926,8 +900,9 @@ begin
    FChromium.OnIMECompositionRangeChanged := @DoGetChromiumIMECompositionRangeChanged;
  
    inherited Create(AOwner);
@@ -1793,7 +1825,7 @@ index ca4052c..35156c3 100644
  end;
  
  destructor TOsrBrowserWindow.Destroy;
-@@ -973,25 +946,5 @@ begin
+@@ -973,25 +948,5 @@ begin
  end;
  
  

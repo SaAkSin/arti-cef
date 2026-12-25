@@ -2613,7 +2613,8 @@ begin
   if copy(Result, Length(Result) + 1 - Length(MAC_APP_POSTFIX) - Length(MAC_APP_SUBPATH)) = MAC_APP_POSTFIX + MAC_APP_SUBPATH then
     SetLength(Result, Length(Result) - Length(MAC_APP_SUBPATH));
 
-  Result := CreateAbsolutePath(Result, GetCurrentDirUTF8);
+  // Changed for Arti Studio: without LazFileUtils.
+  Result := ExpandFileName(Result);
   {$ELSE}
   if Result.Contains(MAC_APP_POSTFIX + MAC_APP_SUBPATH) then
     Result := Result.Remove(Result.IndexOf(MAC_APP_SUBPATH));

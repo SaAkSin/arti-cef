@@ -32,6 +32,11 @@ procedure CefShowError(const Text: string);
   for Lazarus. }
 procedure AddCrDelegate;
 
+{ Chromium makes an event of macOS from the one for a key. Without the characters it takes that for
+  a change of Shift and the like, and the key does nothing. This adds them, and the number of the
+  key, from the event that is under way, or for the usual keys when a program has pressed one. }
+procedure CefCompleteKey(var Event: TCefKeyEvent);
+
 { For the helper programs of the bundle: locks the program up in the sandbox of Chromium. Call it
   first of all. Returns False when that fails, and the program should end then. }
 function CefEnterSandbox: Boolean;
@@ -79,7 +84,8 @@ var
 implementation
 
 uses
-  dynlibs{$ifdef DARWIN}, MacOSAll{$endif}{$ifdef LINUX}, Classes, uCEFArtiX11{$endif};
+  dynlibs{$ifdef DARWIN}, MacOSAll, uCEFMacOSConstants{$endif}
+  {$ifdef LINUX}, Classes, uCEFArtiX11{$endif};
 
 {$ifdef DARWIN}
 function FindView(View: NSView; const Mark: NSString): NSView;
@@ -691,6 +697,52 @@ end;
 {$endif}
 
 {$ifdef DARWIN}
+procedure CefCompleteKey(var Event: TCefKeyEvent);
+
+  procedure SetKey(Number: Integer; Character: Word);
+  begin
+    Event.native_key_code := Number;
+    Event.character := System.WideChar(Character);
+    Event.unmodified_character := System.WideChar(Character);
+  end;
+
+var
+  Current: NSEvent;
+begin
+  Current := NSApplication.sharedApplication.currentEvent;
+  if (Current <> nil) and (Current.type_ = NSFlagsChanged) then
+  begin
+    Event.native_key_code := Current.keyCode;
+    Exit;
+  end;
+  if (Current <> nil) and ((Current.type_ = NSKeyDown) or (Current.type_ = NSKeyUp)) then
+  begin
+    Event.native_key_code := Current.keyCode;
+    if Current.characters.length > 0 then
+      Event.character := System.WideChar(Current.characters.characterAtIndex(0));
+    if Current.charactersIgnoringModifiers.length > 0 then
+      Event.unmodified_character :=
+        System.WideChar(Current.charactersIgnoringModifiers.characterAtIndex(0));
+    Exit;
+  end;
+  { The numbers of Windows, and those of macOS with its characters }
+  case Event.windows_key_code of
+    $08: SetKey(kVK_Delete, $7F);
+    $09: SetKey(kVK_Tab, 9);
+    $0D: SetKey(kVK_Return, 13);
+    $1B: SetKey(kVK_Escape, 27);
+    $21: SetKey(kVK_PageUp, NSPageUpFunctionKey);
+    $22: SetKey(kVK_PageDown, NSPageDownFunctionKey);
+    $23: SetKey(kVK_End, NSEndFunctionKey);
+    $24: SetKey(kVK_Home, NSHomeFunctionKey);
+    $25: SetKey(kVK_LeftArrow, NSLeftArrowFunctionKey);
+    $26: SetKey(kVK_UpArrow, NSUpArrowFunctionKey);
+    $27: SetKey(kVK_RightArrow, NSRightArrowFunctionKey);
+    $28: SetKey(kVK_DownArrow, NSDownArrowFunctionKey);
+    $2E: SetKey(kVK_ForwardDelete, NSDeleteFunctionKey);
+  end;
+end;
+
 procedure CefShowError(const Text: string);
 var
   Title, Message: CFStringRef;
@@ -700,7 +752,7 @@ begin
   Message := CFStringCreateWithCString(nil, PAnsiChar(Text), kCFStringEncodingUTF8);
   Response := 0;
   CFUserNotificationDisplayAlert(0, kCFUserNotificationStopAlertLevel, nil, nil, nil, Title,
-    Message, nil, nil, nil, @Response);
+    Message, nil, nil, nil, Response);
   if Message <> nil then
     CFRelease(Message);
   CFRelease(Title);

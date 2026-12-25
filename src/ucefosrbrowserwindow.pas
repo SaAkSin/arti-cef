@@ -752,6 +752,7 @@ begin
       TempKeyEvent.character               := #0;
       TempKeyEvent.unmodified_character    := #0;
       TempKeyEvent.focus_on_editable_field := ord(False);
+      {$IFDEF DARWIN}CefCompleteKey(TempKeyEvent);{$ENDIF} // Changed for Arti Studio
 
       Chromium.SendKeyEvent(@TempKeyEvent);
 
@@ -832,6 +833,7 @@ begin
       TempKeyEvent.character               := #0;
       TempKeyEvent.unmodified_character    := #0;
       TempKeyEvent.focus_on_editable_field := ord(False);
+      {$IFDEF DARWIN}CefCompleteKey(TempKeyEvent);{$ENDIF} // Changed for Arti Studio
 
       Chromium.SendKeyEvent(@TempKeyEvent);
     end;

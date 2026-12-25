@@ -3193,6 +3193,12 @@ begin
   if (FForcedDeviceScaleFactor <> 0) then
     FDeviceScaleFactor := FForcedDeviceScaleFactor
    else
+    {$IFDEF DARWIN}
+    // Changed for Arti Studio: macOS ends a helper in the sandbox that asks for the screen.
+    if (ParseProcessType <> ptBrowser) then
+      FDeviceScaleFactor := 1
+     else
+    {$ENDIF}
     FDeviceScaleFactor := GetDeviceScaleFactor;
 end;
 
