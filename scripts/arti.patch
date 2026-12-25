@@ -1,0 +1,2204 @@
+diff --git a/src/ucefapplication.pas b/src/ucefapplication.pas
+index 1b18b9e..235c633 100644
+--- a/src/ucefapplication.pas
++++ b/src/ucefapplication.pas
+@@ -23,11 +23,11 @@ uses
+     {$ENDIF}
+     System.Classes, System.UITypes,
+   {$ELSE}
+-    Forms,
+-    {$IFDEF MSWINDOWS}Windows, ActiveX,{$ENDIF} Classes, Controls, {$IFDEF FPC}dynlibs,{$ENDIF}
++    Vcl.Forms,
++    {$IFDEF MSWINDOWS}Windows, ActiveX,{$ENDIF} Classes, Vcl.Controls, {$IFDEF FPC}dynlibs,{$ENDIF}
+   {$ENDIF}
+   {$IFDEF FPC}
+-  LCLProc,
++  uCEFArtiVcl,
+   {$ENDIF}
+   uCEFApplicationCore, uCEFTypes;
+ 
+@@ -54,7 +54,7 @@ type
+       FDestroyApplicationObject      : boolean;
+       FDestroyAppWindows             : boolean;
+       {$IFDEF FPC}
+-      FContextInitializedHandlers    : TMethodList;
++      FContextInitializedHandlers    : TCefMethodList;
+ 
+       procedure CallContextInitializedHandlers(Data: PtrInt);
+       procedure doOnContextInitialized; override;
+@@ -169,7 +169,7 @@ end;
+ constructor TCefApplication.Create;
+ begin
+   {$IFDEF FPC}
+-  FContextInitializedHandlers := TMethodList.Create;
++  FContextInitializedHandlers := TCefMethodList.Create;
+   {$ENDIF}
+ 
+   inherited Create;
+diff --git a/src/ucefapplicationcore.pas b/src/ucefapplicationcore.pas
+index 6d78b4f..d97c6b1 100644
+--- a/src/ucefapplicationcore.pas
++++ b/src/ucefapplicationcore.pas
+@@ -24,7 +24,7 @@ uses
+     {$IFDEF MSWINDOWS}Windows,{$ENDIF} Classes, {$IFDEF FPC}dynlibs,{$ENDIF}
+   {$ENDIF}
+   {$IFDEF LINUX}
+-    {$IFDEF FPC}xlib,{$ENDIF} uCEFArgCopy,
++    {$IFDEF FPC}uCEFArtiX11,{$ENDIF} uCEFArgCopy,
+   {$ENDIF}
+   uCEFTypes, uCEFInterfaces, uCEFApplicationEvents, uCEFSchemeRegistrar,
+   uCEFPreferenceRegistrar, uCEFComponentIdList;
+@@ -68,6 +68,7 @@ type
+     protected
+       // Fields used to populate TCefSettings
+       FNoSandbox                         : boolean;
++      FDoingWork                         : boolean; // Added for Arti Studio
+       FBrowserSubprocessPath             : ustring;
+       FFrameworkDirPath                  : ustring;
+       FMainBundlePath                    : ustring; // Only used in macOS
+@@ -2130,7 +2131,7 @@ uses
+     Math, {$IFDEF DELPHI14_UP}IOUtils,{$ENDIF} SysUtils,
+     {$IFDEF FPC}
+       {$IFDEF MSWINDOWS}jwatlhelp32, jwapsapi,{$ENDIF}
+-      {$IFDEF LINUX}lcltype, Forms, InterfaceBase, uCEFLinuxFunctions,{$ENDIF}
++      uCEFArti,
+     {$ELSE}
+       TlHelp32, {$IFDEF MSWINDOWS}PSAPI,{$ENDIF}
+     {$ENDIF}
+@@ -3120,8 +3121,16 @@ procedure TCefApplicationCore.DoMessageLoopWork;
+ begin
+   if FLibLoaded and
+      not(FMultiThreadedMessageLoop) and
+-     FExternalMessagePump then
+-    cef_do_message_loop_work();
++     FExternalMessagePump and
++     not(FDoingWork) then
++    // Changed for Arti Studio: an event loop inside of this one, such as that of a menu, may call
++    // this again. CEF does not allow that. The scheduler comes back later anyway.
++    try
++      FDoingWork := True;
++      cef_do_message_loop_work();
++    finally
++      FDoingWork := False;
++    end;
+ end;
+ 
+ procedure TCefApplicationCore.RunMessageLoop;
+@@ -3601,11 +3610,7 @@ begin
+ 
+       {$IFDEF LINUX}
+         {$IFDEF FPC}
+-        if (WidgetSet <> nil) then
+-          Application.MessageBox(PChar(aError + #0), PChar('Error' + #0), MB_ICONERROR or MB_OK)
+-         else
+-          if (DisplayServer = ldsX11) then
+-            ShowX11Message(aError);
++        if (DisplayServer = ldsX11) then CefShowError(aError); // Changed for Arti Studio
+         {$ELSE}
+         // TO-DO: Find a way to show message boxes in FMXLinux
+         {$ENDIF}
+@@ -3613,7 +3618,7 @@ begin
+ 
+       {$IFDEF MACOSX}
+         {$IFDEF FPC}
+-        // TO-DO: Find a way to show message boxes in Lazarus/FPC for MacOS
++        CefShowError(aError); // Changed for Arti Studio
+         {$ELSE}
+         ShowMessageCF('Error', aError, 10);
+         {$ENDIF}
+diff --git a/src/ucefbrowserbitmap.pas b/src/ucefbrowserbitmap.pas
+index 81d3d9b..f1a62b3 100644
+--- a/src/ucefbrowserbitmap.pas
++++ b/src/ucefbrowserbitmap.pas
+@@ -12,8 +12,8 @@ uses
+   {$IFDEF DELPHI16_UP}
+     {$IFDEF MSWINDOWS}Winapi.Windows,{$ELSE}System.SyncObjs,{$ENDIF} System.Classes, System.SysUtils, Vcl.Graphics;
+   {$ELSE}
+-    {$IFDEF MSWINDOWS}Windows,{$ENDIF} Classes, SysUtils, Graphics
+-    {$IFDEF FPC}, LCLProc, LCLType, LCLIntf, LResources, InterfaceBase{$ENDIF}
++    {$IFDEF MSWINDOWS}Windows,{$ENDIF} Classes, SysUtils, Vcl.Graphics
++    {$IFDEF FPC}, uCEFArtiVcl{$ENDIF}
+     {$IFNDEF MSWINDOWS}, SyncObjs{$ENDIF};
+   {$ENDIF}
+ 
+@@ -142,11 +142,7 @@ procedure TCEFBrowserBitmap.BufferDraw(const aBitmap : TBitmap; const aSrcRect,
+ begin
+   if (aBitmap <> nil) then
+     begin
+-      Canvas.Lock;
+-      aBitmap.Canvas.Lock;
+       Canvas.CopyRect(aDstRect, aBitmap.Canvas, aSrcRect);
+-      aBitmap.Canvas.UnLock;
+-      Canvas.UnLock;
+     end;
+ end;
+ 
+diff --git a/src/ucefbrowserviewcomponent.pas b/src/ucefbrowserviewcomponent.pas
+index 59d6758..dfe3318 100644
+--- a/src/ucefbrowserviewcomponent.pas
++++ b/src/ucefbrowserviewcomponent.pas
+@@ -17,7 +17,6 @@ uses
+   {$ELSE}
+     Classes,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
+     {$ENDIF}
+   {$ENDIF}
+   uCEFTypes, uCEFInterfaces, uCEFViewsFrameworkEvents, uCEFViewComponent;
+@@ -189,10 +188,6 @@ type
+       property OnAllowPictureInPictureWithoutUserActivation : TOnAllowPictureInPictureWithoutUserActivationEvent read FOnAllowPictureInPictureWithoutUserActivation write FOnAllowPictureInPictureWithoutUserActivation;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ // *********************************************************
+ // ********************** ATTENTION ! **********************
+ // *********************************************************
+@@ -402,12 +397,4 @@ begin
+ end;
+ 
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tcefbrowserviewcomponent.lrs}
+-  RegisterComponents('Chromium Views Framework', [TCEFBrowserViewComponent]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/ucefbrowserwindow.pas b/src/ucefbrowserwindow.pas
+index 4f4c10b..070f78d 100644
+--- a/src/ucefbrowserwindow.pas
++++ b/src/ucefbrowserwindow.pas
+@@ -7,11 +7,11 @@ interface
+ 
+ uses
+   {$IFDEF FPC}
+-  LResources, PropEdits,
++  uCEFArtiVcl,
+   {$ENDIF}
+   uCEFApplication, uCEFTypes, uCEFInterfaces, uCEFChromium,
+   uCEFLinkedWinControlBase, uCEFBrowserViewComponent,
+-  uCEFChromiumEvents, Forms, ExtCtrls, Controls, Classes, sysutils;
++  uCEFChromiumEvents, Vcl.Forms, Vcl.ExtCtrls, Vcl.Controls, Classes, sysutils;
+ 
+ type
+ 
+@@ -193,8 +193,10 @@ type
+       function    GetEmbeddedChromium: TEmbeddedChromium;
+     protected
+       function    GetChromium: TChromium; override;
+-      procedure   DestroyHandle; override;
+-      procedure   RealizeBounds; override;
++      // Changed for Arti Studio: its VCL has these three in place of CreateHandle, DestroyHandle and RealizeBounds.
++      procedure   CreateWidget; override;
++      procedure   DestroyWidget; override;
++      procedure   BoundsChanged; override;
+ 
+       procedure   DoEnter; override;
+       procedure   DoExit; override;
+@@ -204,7 +206,6 @@ type
+     public
+       constructor Create(AOwner: TComponent); override;
+       destructor  Destroy; override;
+-      procedure   CreateHandle; override;
+ 
+       procedure   CloseBrowser(aForceClose: boolean);
+       procedure   WaitForBrowserClosed;
+@@ -221,10 +222,6 @@ type
+       property    OnBrowserClosed  : TNotifyEvent read FOnBrowserClosed write FOnBrowserClosed;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ implementation
+ 
+ { TEmbeddedChromium }
+@@ -567,9 +564,9 @@ begin
+   Result := FChromiumWrapper.FChromium;
+ end;
+ 
+-procedure TBrowserWindow.CreateHandle;
++procedure TBrowserWindow.CreateWidget;
+ begin
+-  inherited CreateHandle;
++  inherited CreateWidget;
+   if not (csDesigning in ComponentState) then begin
+     (* On Windows we can create the browser immediately.
+        But at least on Linux, we need to wait
+@@ -579,7 +576,7 @@ begin
+   end;
+ end;
+ 
+-procedure TBrowserWindow.DestroyHandle;
++procedure TBrowserWindow.DestroyWidget;
+ begin
+   if FTimer <> nil then
+     FreeAndNil(FTimer);
+@@ -588,22 +585,22 @@ begin
+      (not FChromiumWrapper.Chromium.HasBrowser) or
+      (csDesigning in ComponentState)
+   then begin
+-    inherited DestroyHandle;
++    inherited DestroyWidget;
+     exit;
+   end;
+ 
+   {$IFDEF MACOSX}
+-  inherited DestroyHandle;
++  inherited DestroyWidget;
+   FChromiumWrapper.CloseBrowser(True);
+   {$ELSE}
+   FChromiumWrapper.WaitForBrowserClosed;
+-  inherited DestroyHandle;
++  inherited DestroyWidget;
+   {$ENDIF}
+ end;
+ 
+-procedure TBrowserWindow.RealizeBounds;
++procedure TBrowserWindow.BoundsChanged;
+ begin
+-  inherited RealizeBounds;
++  inherited BoundsChanged;
+ 
+   if not (csDesigning in ComponentState) and HandleAllocated then
+     Chromium.NotifyMoveOrResizeStarted;
+@@ -626,7 +623,7 @@ procedure TBrowserWindow.DoOnCreated;
+ begin
+   {$IFDEF FPC}{$IFDEF LINUX}
+   Chromium.UpdateXWindowVisibility(Visible);
+-  Chromium.UpdateBrowserSize(Left, Top, Width, Height);
++  UpdateSize; // Changed for Arti Studio
+   {$ENDIF}{$ENDIF}
+   if Assigned(FOnBrowserCreated) then
+     FOnBrowserCreated(Self);
+@@ -649,7 +646,6 @@ constructor TBrowserWindow.Create(AOwner: TComponent);
+ begin
+   FChromiumWrapper := TChromiumWrapper.Create(Self);
+   inherited Create(AOwner);
+-  ControlStyle := ControlStyle + [csOwnedChildrenNotSelectable];
+ end;
+ 
+ destructor TBrowserWindow.Destroy;
+@@ -680,16 +676,5 @@ begin
+   FChromiumWrapper.LoadURL(aURL);
+ end;
+ 
+-{$IFDEF FPC}
+-
+-procedure Register;
+-begin
+-  {$I res/TBrowserWindow.lrs}
+-  RegisterComponents('Chromium', [TBrowserWindow]);
+-  RegisterClass(TEmbeddedChromium);
+-  RegisterPropertyEditor(TypeInfo(TOnClose), TEmbeddedChromium, 'OnClose', THiddenPropertyEditor);
+-end;
+-{$ENDIF}
+-
+ end.
+ 
+diff --git a/src/ucefbufferpanel.pas b/src/ucefbufferpanel.pas
+index 2a503da..0f58bf4 100644
+--- a/src/ucefbufferpanel.pas
++++ b/src/ucefbufferpanel.pas
+@@ -13,10 +13,9 @@ uses
+   {$IFDEF MSWINDOWS}Winapi.Windows, Winapi.Messages, Vcl.ExtCtrls, Vcl.Controls, Vcl.Graphics, WinApi.Imm, {$ENDIF}
+   System.Classes, System.SyncObjs, System.SysUtils, Vcl.Forms,
+   {$ELSE}
+-    {$IFDEF MSWINDOWS}Windows, imm, {$ENDIF} Classes, Forms, Controls, Graphics,
++    {$IFDEF MSWINDOWS}Windows, imm, {$ENDIF} Classes, Vcl.Forms, Vcl.Controls, Vcl.Graphics,
+     {$IFDEF FPC}
+-      LCLProc, LCLType, LCLIntf, LResources, InterfaceBase, {$IFDEF MSWINDOWS}Win32Extra,{$ENDIF}
+-      {$IFDEF LINUXFPC}Messages, LMessages,{$ENDIF}
++      uCEFArtiVcl, {$IFDEF MSWINDOWS}Win32Extra,{$ENDIF}
+       {$IFDEF LCLGTK2}glib2, gdk2, gtk2,{$ENDIF}         
+       {$IFDEF LCLGTK3}LazGdk3, LazGtk3, LazGObject2, LazGLib2, gtk3procs, gtk3widgets,{$ENDIF}
+       {$IFDEF LCLQT}qtobjects, qtwidgets, qt4, QtWSExtCtrls, QtWSControls, WSLCLClasses,{$ENDIF}
+@@ -25,17 +24,13 @@ uses
+     {$ELSE}
+       Messages,
+     {$ENDIF}
+-    ExtCtrls, {$IFNDEF MSWINDOWS}SyncObjs,{$ENDIF} SysUtils,
++    Vcl.ExtCtrls, {$IFNDEF MSWINDOWS}SyncObjs,{$ENDIF} SysUtils,
+   {$ENDIF}
+   {$IFDEF MSWINDOWS}uCEFOSRIMEHandler,{$ENDIF} uCEFConstants, uCEFTypes, uCEFBitmapBitBuffer;
+ 
+ type
+   TOnIMECommitTextEvent     = procedure(Sender: TObject; const aText : ustring; const replacement_range : PCefRange; relative_cursor_pos : integer) of object;
+   TOnIMESetCompositionEvent = procedure(Sender: TObject; const aText : ustring; const underlines : TCefCompositionUnderlineDynArray; const replacement_range, selection_range : TCefRange) of object;
+-  {$IFDEF LINUXFPC}
+-  TOnIMEPreEditChangedEvent = procedure(Sender: TObject; aFlag: cardinal; const aPreEditText: ustring) of object;
+-  TOnIMECommitEvent         = procedure(Sender: TObject; const aCommitText: ustring) of object;
+-  {$ENDIF}
+   {$IF DEFINED(LCLGTK2) or DEFINED(LCLGTK3)}
+   TOnGdkKeyEvent            = procedure(Sender: TObject; aEvent: PGdkEventKey; var aHandled: boolean) of object;
+   {$IFEND}
+@@ -89,12 +84,13 @@ type
+       {$ELSE}
+       FSyncObj                 : TCriticalSection;
+       {$ENDIF}
+-      {$IFDEF LINUXFPC}
+-      FOnIMEPreEditStart       : TNotifyEvent;
+-      FOnIMEPreEditEnd         : TNotifyEvent;
+-      FOnIMEPreEditChanged     : TOnIMEPreEditChangedEvent;
+-      FOnIMECommit             : TOnIMECommitEvent;
+-      {$ENDIF}
++      // Changed for Arti Studio: its VCL passes on what the input method does.
++      FOnIMECancelComposition  : TNotifyEvent;
++      FOnIMECommitText         : TOnIMECommitTextEvent;
++      FOnIMESetComposition     : TOnIMESetCompositionEvent;
++      FComposing               : boolean;
++      FCaretRect               : TRect;
++      FBufferScale             : single;
+       {$IF DEFINED(LCLGTK2) or DEFINED(LCLGTK3)}
+       FOnGdkKeyPress           : TOnGdkKeyEvent;
+       FOnGdkKeyRelease         : TOnGdkKeyEvent;
+@@ -148,9 +144,13 @@ type
+       procedure DoOnIMECommitText(const aText : ustring; const replacement_range : PCefRange; relative_cursor_pos : integer); virtual;
+       procedure DoOnIMESetComposition(const aText : ustring; const underlines : TCefCompositionUnderlineDynArray; const replacement_range, selection_range : TCefRange); virtual;
+       {$ENDIF}
+-      {$IFDEF LINUXFPC}
+-      procedure WMIMEComposition(var aMessage : TMessage); message LM_IM_COMPOSITION;
+-      {$ENDIF}
++      // Changed for Arti Studio: its VCL calls these three for a control that edits text.
++      function  TextInputRect(out R: TRect): boolean; override;
++      procedure TextInput(const S: string); override;
++      procedure TextComposition(const S: string); override;
++      procedure DoOnIMECancelComposition; virtual;
++      procedure DoOnIMECommitText(const aText : ustring; const replacement_range : PCefRange; relative_cursor_pos : integer); virtual;
++      procedure DoOnIMESetComposition(const aText : ustring; const underlines : TCefCompositionUnderlineDynArray; const replacement_range, selection_range : TCefRange); virtual;
+       {$IF DEFINED(LCLGTK2) or DEFINED(LCLGTK3)}
+       function  DoOnGdkKeyPress(aEvent : PGdkEventKey) : boolean; virtual;
+       function  DoOnGdkKeyRelease(aEvent : PGdkEventKey) : boolean; virtual;
+@@ -159,9 +159,6 @@ type
+       procedure DoOnQTKeyPress(Event_: QEventH); virtual;
+       procedure DoOnQTKeyRelease(Event_: QEventH); virtual;
+       {$IFEND}
+-      {$IFDEF FPC}
+-      class procedure WSRegisterClass; override;
+-      {$ENDIF}
+     public
+       constructor Create(AOwner: TComponent); override;
+       destructor  Destroy; override;
+@@ -267,6 +264,11 @@ type
+       /// </summary>
+       property ForcedDeviceScaleFactor   : single                    read FForcedDeviceScaleFactor   write FForcedDeviceScaleFactor;
+       /// <summary>
++      /// Only for Arti Studio: how many pixels of the buffer there are for a pixel of this control.
++      /// Give CEF the same value as TCefScreenInfo.device_scale_factor.
++      /// </summary>
++      property BufferScale               : single                    read FBufferScale               write FBufferScale;
++      /// <summary>
+       /// Clear the background image before copying the original buffer contents.
+       /// </summary>
+       property MustInitBuffer            : boolean                   read FMustInitBuffer            write FMustInitBuffer;
+@@ -320,7 +322,6 @@ type
+       property ParentForm                : TCustomForm               read GetParentForm;
+       {$ENDIF}
+ 
+-      property DockManager;
+       property Canvas;
+ 
+     published
+@@ -388,52 +389,11 @@ type
+       /// </remarks>
+       property OnPointerUpdate           : TOnHandledMessageEvent    read FOnPointerUpdate           write FOnPointerUpdate;
+       {$ENDIF}
+-      {$IFDEF LINUXFPC}
+-      /// <summary>
+-      /// The preedit-start signal is emitted when a new preediting sequence starts.
+-      /// </summary>
+-      /// <remarks>                                                                                
+-      /// <para><see href="https://docs.gtk.org/gtk4/class.IMContext.html">See the GtkIMContext article.</see></para>
+-      /// <para><see href="https://docs.gtk.org/gtk4/signal.IMContext.preedit-start.html">See the preedit-start article.</see></para>
+-      /// <para>This event is only triggered by Lazarus in GTK2 when WITH_GTK2_IM is defined.</para>
+-      /// <para>You need to open IDE dialog "Tools / Configure 'Build Lazarus'", and there enable the define: WITH_GTK2_IM; then recompile the IDE.</para>
+-      /// </remarks>
+-      property OnIMEPreEditStart         : TNotifyEvent              read FOnIMEPreEditStart         write FOnIMEPreEditStart; 
+-      /// <summary>
+-      /// The preedit-end signal is emitted when a preediting sequence has been completed or canceled.
+-      /// </summary> 
+-      /// <remarks>
+-      /// <para><see href="https://docs.gtk.org/gtk4/class.IMContext.html">See the GtkIMContext article.</see></para>
+-      /// <para><see href="https://docs.gtk.org/gtk4/signal.IMContext.preedit-end.html">See the preedit-end article.</see></para>
+-      /// <para>This event is only triggered by Lazarus in GTK2 when WITH_GTK2_IM is defined.</para>
+-      /// <para>You need to open IDE dialog "Tools / Configure 'Build Lazarus'", and there enable the define: WITH_GTK2_IM; then recompile the IDE.</para>
+-      /// </remarks>
+-      property OnIMEPreEditEnd           : TNotifyEvent              read FOnIMEPreEditEnd           write FOnIMEPreEditEnd;  
+-      /// <summary>
+-      /// The preedit-changed signal is emitted whenever the preedit sequence currently being entered has changed.
+-      /// It is also emitted at the end of a preedit sequence, in which case gtk_im_context_get_preedit_string() returns the empty string.
+-      /// </summary>   
+-      /// <remarks>                                                                                                        
+-      /// <para><see href="https://docs.gtk.org/gtk4/class.IMContext.html">See the GtkIMContext article.</see></para>
+-      /// <para><see href="https://docs.gtk.org/gtk4/signal.IMContext.preedit-changed.html">See the preedit-changed article.</see></para>
+-      /// <para>This event is only triggered by Lazarus in GTK2 when WITH_GTK2_IM is defined.</para>
+-      /// <para>You need to open IDE dialog "Tools / Configure 'Build Lazarus'", and there enable the define: WITH_GTK2_IM; then recompile the IDE.</para>
+-      /// </remarks>
+-      property OnIMEPreEditChanged       : TOnIMEPreEditChangedEvent read FOnIMEPreEditChanged       write FOnIMEPreEditChanged;
+-      /// <summary>
+-      /// The commit signal is emitted when a complete input sequence has been entered by the user.
+-      /// If the commit comes after a preediting sequence, the commit signal is emitted after preedit-end.
+-      /// This can be a single character immediately after a key press or the final result of preediting.
+-      /// Default handler: The default handler is called after the handlers added via g_signal_connect().
+-      /// </summary>  
+-      /// <remarks>                                                                                                    
+-      /// <para><see href="https://docs.gtk.org/gtk4/class.IMContext.html">See the GtkIMContext article.</see></para>
+-      /// <para><see href="https://docs.gtk.org/gtk4/signal.IMContext.commit.html">See the preedit-start article.</see></para>
+-      /// <para>This event is only triggered by Lazarus in GTK2 when WITH_GTK2_IM is defined.</para>
+-      /// <para>You need to open IDE dialog "Tools / Configure 'Build Lazarus'", and there enable the define: WITH_GTK2_IM; then recompile the IDE.</para>
+-      /// </remarks>
+-      property OnIMECommit               : TOnIMECommitEvent         read FOnIMECommit               write FOnIMECommit;
+-      {$ENDIF}
++      // Changed for Arti Studio: its VCL passes on what the input method does. As soon as OnIMECommitText
++      // is assigned, all text that is typed comes through these events.
++      property OnIMECancelComposition    : TNotifyEvent              read FOnIMECancelComposition    write FOnIMECancelComposition;
++      property OnIMECommitText           : TOnIMECommitTextEvent     read FOnIMECommitText           write FOnIMECommitText;
++      property OnIMESetComposition       : TOnIMESetCompositionEvent read FOnIMESetComposition       write FOnIMESetComposition;
+       {$IF DEFINED(LCLGTK2) or DEFINED(LCLGTK3)}
+       /// <summary>
+       /// Event triggered when the key-press-event signal is received.
+@@ -498,7 +458,6 @@ type
+       property Anchors;
+       property AutoSize;
+       {$IFDEF FPC}
+-      property OnUTF8KeyPress;
+       {$ELSE}
+       property BevelEdges;
+       property BevelKind;
+@@ -513,22 +472,12 @@ type
+       property BevelInner;
+       property BevelOuter;
+       property BevelWidth;
+-      property BiDiMode;
+       property BorderWidth;
+-      property BorderStyle;
+       property Caption;
+       property Color;
+       property Constraints;
+-      property UseDockManager default True;
+-      property DockSite;
+-      property DoubleBuffered;
+-      property DragCursor;
+-      property DragKind;
+-      property DragMode;
+       property Enabled;
+-      property FullRepaint;
+       property Font;
+-      property ParentBiDiMode;
+       property ParentColor;
+       property ParentFont;
+       property ParentShowHint;
+@@ -538,18 +487,10 @@ type
+       property TabStop;
+       property Visible;
+       property OnClick;
+-      property OnConstrainedResize;
+       property OnContextPopup;
+-      property OnDockDrop;
+-      property OnDockOver;
+       property OnDblClick;
+-      property OnDragDrop;
+-      property OnDragOver;
+-      property OnEndDock;
+-      property OnEndDrag;
+       property OnEnter;
+       property OnExit;
+-      property OnGetSiteInfo;
+       property OnMouseDown;
+       property OnMouseMove;
+       property OnMouseUp;   
+@@ -558,9 +499,6 @@ type
+       property OnKeyPress;
+       property OnKeyUp;
+       property OnResize;
+-      property OnStartDock;
+-      property OnStartDrag;
+-      property OnUnDock;
+       {$IFDEF DELPHI9_UP}
+       property VerticalAlignment;
+       property OnAlignInsertBefore;
+@@ -589,10 +527,6 @@ type
+       {$ENDIF}
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ implementation
+ 
+ uses
+@@ -676,14 +610,11 @@ begin
+   FSyncObj                := nil;
+   FMustInitBuffer         := True;
+   {$ENDIF}
+-  {$IFDEF LINUXFPC}
+-  FOnIMEPreEditStart      := nil;
+-  FOnIMEPreEditEnd        := nil;
+-  FOnIMEPreEditChanged    := nil;
+-  FOnIMECommit            := nil;     
+-  ControlStyle            := ControlStyle - [csNoFocus];
++  FOnIMECancelComposition := nil;
++  FOnIMECommitText        := nil;
++  FOnIMESetComposition    := nil;
++  FBufferScale            := 1;
+   TabStop                 := True;
+-  {$ENDIF}
+   {$IF DEFINED(LCLGTK2) or DEFINED(LCLGTK3)}
+   FOnGdkKeyPress          := nil;
+   FOnGdkKeyRelease        := nil;
+@@ -791,16 +722,6 @@ begin
+ end;          
+ {$IFEND}
+ 
+-{$IFDEF FPC}
+-class procedure TBufferPanel.WSRegisterClass;
+-begin
+-  inherited WSRegisterClass;
+-  {$IF DEFINED(LCLQT) OR DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+-  RegisterQtBufferPanel;
+-  {$IFEND}
+-end;
+-{$ENDIF}
+-
+ procedure TBufferPanel.CreateIMEHandler;
+ begin
+   {$IFDEF MSWINDOWS}
+@@ -815,6 +736,13 @@ begin
+   {$IFDEF MSWINDOWS}
+   if (FIMEHandler <> nil) then
+     FIMEHandler.ChangeCompositionRange(selection_range, character_bounds);
++  {$ELSE}
++  // Changed for Arti Studio: the input method shows its candidates below this place.
++  if (length(character_bounds) > 0) then
++    FCaretRect := Rect(character_bounds[high(character_bounds)].x,
++                       character_bounds[high(character_bounds)].y,
++                       character_bounds[high(character_bounds)].x + character_bounds[high(character_bounds)].width,
++                       character_bounds[high(character_bounds)].y + character_bounds[high(character_bounds)].height);
+   {$ENDIF}
+ end;
+ 
+@@ -968,7 +896,6 @@ begin
+             begin
+               FBuffer             := TBitmap.Create;
+               FBuffer.PixelFormat := pf32bit;
+-              FBuffer.HandleType  := bmDIB;  
+               FBuffer.Width       := 1001;
+               FBuffer.Height      := 600;
+ 
+@@ -995,9 +922,6 @@ begin
+                 end;
+ 
+               try
+-                {$IFDEF FPC}
+-                FBuffer.BeginUpdate;
+-                {$ENDIF}
+                 y := 0;
+                 while (y < FBuffer.Height) do
+                   begin
+@@ -1009,9 +933,7 @@ begin
+                     inc(y);
+                   end;
+               finally
+-                {$IFDEF FPC}
+-                FBuffer.EndUpdate;
+-                {$ENDIF}
++                FBuffer.Modified := True;
+               end;
+             end;
+         end;
+@@ -1041,13 +963,21 @@ begin
+                                FBuffer.Canvas.Handle, 0, 0,
+                                SrcCopy);
+           {$ELSE}
+-            try
+-              Canvas.Lock;
+-              Canvas.Draw(0, 0, FBuffer);
+-              Result := True;
+-            finally
+-              Canvas.Unlock;
+-            end;
++            // Changed for Arti Studio: a pixel of its VCL can be several pixels of the screen.
++            if FTransparent then
++              begin
++                if assigned(FOnPaintParentBkg) then FOnPaintParentBkg(self);
++                FBuffer.AlphaFormat := afPremultiplied;
++              end
++             else
++              FBuffer.AlphaFormat := afIgnored;
++
++            if (FBufferScale = 1) then
++              Canvas.Draw(0, 0, FBuffer)
++             else
++              Canvas.StretchDraw(rect(0, 0, round(FBuffer.Width / FBufferScale), round(FBuffer.Height / FBufferScale)), FBuffer);
++
++            Result := True;
+           {$ENDIF}
+         end;
+     finally
+@@ -1073,10 +1003,6 @@ begin
+         Canvas.Brush.Style := bsSolid;
+         Canvas.FillRect(rect(0, 0, Width, Height));
+       end;
+-
+-  {$IFDEF FPC}
+-  if assigned(OnPaint) then OnPaint(Self);
+-  {$ENDIF}
+ end;
+ 
+ {$IFDEF MSWINDOWS}
+@@ -1283,44 +1209,79 @@ begin
+ end;
+ {$ENDIF}
+ 
+-{$IFDEF LINUXFPC}
+-// The LM_IM_COMPOSITION message is only used by Lazarus in GTK2 when WITH_GTK2_IM is defined.
+-// You need to open IDE dialog "Tools / Configure 'Build Lazarus'", and there enable the define: WITH_GTK2_IM; then recompile the IDE.
+-procedure TBufferPanel.WMIMEComposition(var aMessage : TMessage);
++// Changed for Arti Studio: its VCL passes on what the input method does.
++function TBufferPanel.TextInputRect(out R: TRect): boolean;
++begin
++  R      := FCaretRect;
++  Result := assigned(FOnIMECommitText);
++end;
++
++procedure TBufferPanel.TextInput(const S: string);
+ var
+-  TempText : ustring;
+-  TempCommit : string;
+-begin                     
+-  case aMessage.WPARAM of
+-    GTK_IM_FLAG_START :
+-      if assigned(FOnIMEPreEditStart) then
+-        FOnIMEPreEditStart(self);
+-
+-    GTK_IM_FLAG_END :
+-      if assigned(FOnIMEPreEditEnd) then
+-        FOnIMEPreEditEnd(self);
+-
+-    GTK_IM_FLAG_COMMIT :
+-      if assigned(FOnIMECommit) then
+-        begin
+-          {$hints off}
+-          TempCommit := pchar(aMessage.LPARAM);
+-          {$hints on}
+-          TempText   := UTF8Decode(TempCommit);
+-          FOnIMECommit(self, TempText);
+-        end;
++  TempRange : TCefRange;
++begin
++  FComposing     := False;
++  TempRange.from := high(cardinal);
++  TempRange.to_  := high(cardinal);
++  DoOnIMECommitText(UTF8Decode(S), @TempRange, 0);
++end;
+ 
+-    else
+-     if assigned(FOnIMEPreEditChanged) then
+-       begin
+-         {$hints off}
+-         TempText := UTF8Decode(pchar(aMessage.LPARAM));
+-         {$hints on}
+-         FOnIMEPreEditChanged(self, aMessage.WPARAM, TempText);
+-       end;
+-  end;
++procedure TBufferPanel.TextComposition(const S: string);
++var
++  TempText       : ustring;
++  TempUnderlines : TCefCompositionUnderlineDynArray;
++  TempRange      : TCefRange;
++  TempSelection  : TCefRange;
++begin
++  TempText := UTF8Decode(S);
++
++  if (length(TempText) = 0) then
++    begin
++      if FComposing then DoOnIMECancelComposition;
++      FComposing := False;
++      exit;
++    end;
++
++  FComposing     := True;
++  TempUnderlines := nil;
++  SetLength(TempUnderlines, 1);
++  FillChar(TempUnderlines[0], SizeOf(TempUnderlines[0]), 0);
++  TempUnderlines[0].size             := SizeOf(TempUnderlines[0]);
++  TempUnderlines[0].range.from       := 0;
++  TempUnderlines[0].range.to_        := length(TempText);
++  TempUnderlines[0].color            := $FF000000;
++  TempUnderlines[0].background_color := 0;
++  TempUnderlines[0].thick            := 0;
++
++  TempRange.from     := high(cardinal);
++  TempRange.to_      := high(cardinal);
++  TempSelection.from := length(TempText);
++  TempSelection.to_  := length(TempText);
++
++  DoOnIMESetComposition(TempText, TempUnderlines, TempRange, TempSelection);
+ end;
+-{$ENDIF}
++
++procedure TBufferPanel.DoOnIMECancelComposition;
++begin
++  if assigned(FOnIMECancelComposition) then
++    FOnIMECancelComposition(Self);
++end;
++
++procedure TBufferPanel.DoOnIMECommitText(const aText: ustring;
++  const replacement_range: PCefRange; relative_cursor_pos: integer);
++begin
++  if assigned(FOnIMECommitText) then
++    FOnIMECommitText(Self, aText, replacement_range, relative_cursor_pos);
++end;
++
++procedure TBufferPanel.DoOnIMESetComposition(const aText: ustring;
++  const underlines: TCefCompositionUnderlineDynArray; const replacement_range,
++  selection_range: TCefRange);
++begin
++  if assigned(FOnIMESetComposition) then
++    FOnIMESetComposition(Self, aText, underlines, replacement_range, selection_range);
++end;
++
+ {$IF DEFINED(LCLGTK2) or DEFINED(LCLGTK3)}
+ function TBufferPanel.DoOnGdkKeyPress(aEvent : PGdkEventKey) : boolean;
+ begin
+@@ -1355,7 +1316,7 @@ function TBufferPanel.GetBufferBits : pointer;
+ begin
+   {$warnings off}
+   if (FBuffer <> nil) and (FBuffer.Height <> 0) then
+-    Result := FBuffer.Scanline[pred(FBuffer.Height)]
++    Result := FBuffer.Scanline[0] // Changed for Arti Studio: the first row comes first.
+    else
+     Result := nil;
+   {$warnings on}
+@@ -1432,16 +1393,6 @@ var
+   TempDC     : HDC;
+   TempDPI    : UINT;
+ {$ENDIF}
+-{$IFDEF LINUX}{$IFDEF FPC}
+-var
+-  TempForm    : TCustomForm;
+-  TempMonitor : TMonitor;
+-{$ENDIF}{$ENDIF}
+-{$IFDEF MACOSX}{$IFDEF FPC}
+-var
+-  TempForm    : TCustomForm;
+-  TempMonitor : TMonitor;
+-{$ENDIF}{$ENDIF}
+ begin
+   Result       := False;
+   aResultScale := 1;
+@@ -1464,43 +1415,9 @@ begin
+     end;
+   {$ENDIF}
+ 
+-  {$IFDEF LINUX}
+-    {$IFDEF FPC}
+-    TempForm := GetParentForm(self, True);
+-
+-    if (TempForm <> nil) then
+-      begin
+-        TempMonitor := TempForm.Monitor;
+-
+-        if (TempMonitor <> nil) and (TempMonitor.PixelsPerInch > 0) then
+-          begin
+-            aResultScale := TempMonitor.PixelsPerInch / USER_DEFAULT_SCREEN_DPI;
+-            Result       := True;
+-          end;
+-      end;
+-    {$ELSE}
+-    // TODO: Get the scale of the screen where the parent form is located in FMXLinux
+-    {$ENDIF}
+-  {$ENDIF}
+-
+-  {$IFDEF MACOSX}
+-    {$IFDEF FPC}
+-    TempForm := GetParentForm(self, True);
+-
+-    if (TempForm <> nil) then
+-      begin
+-        TempMonitor := TempForm.Monitor;
+-
+-        if (TempMonitor <> nil) and (TempMonitor.PixelsPerInch > 0) then
+-          begin
+-            aResultScale := TempMonitor.PixelsPerInch / USER_DEFAULT_SCREEN_DPI;
+-            Result       := True;
+-          end;
+-      end;
+-    {$ELSE}
+-    Result       := True;
+-    aResultScale := TMacWindowHandle(GetParentForm.Handle).Wnd.backingScaleFactor;
+-    {$ENDIF}
++  // Changed for Arti Studio: the size of a control never counts the pixels of the screen. See BufferScale.
++  {$IFNDEF MSWINDOWS}
++  Result := True;
+   {$ENDIF}
+ end;
+ 
+@@ -1573,11 +1490,7 @@ procedure TBufferPanel.BufferDraw(const aBitmap : TBitmap; const aSrcRect, aDstR
+ begin
+   if (FBuffer <> nil) and (aBitmap <> nil) then
+     begin
+-      FBuffer.Canvas.Lock;
+-      aBitmap.Canvas.Lock;
+       FBuffer.Canvas.CopyRect(aDstRect, aBitmap.Canvas, aSrcRect);
+-      aBitmap.Canvas.UnLock;
+-      FBuffer.Canvas.UnLock;
+     end;
+ end;
+ 
+@@ -1589,7 +1502,6 @@ begin
+     begin
+       FBuffer             := TBitmap.Create;
+       FBuffer.PixelFormat := pf32bit;
+-      FBuffer.HandleType  := bmDIB;
+       FBuffer.Width       := aWidth;
+       FBuffer.Height      := aHeight;
+       FScanlineSize       := aWidth * SizeOf(TRGBQuad);
+@@ -1672,6 +1584,22 @@ begin
+     begin
+       TempScale := ScreenScale;
+ 
++      // Changed for Arti Studio: the size of the control counts pixels of the VCL.
++      if (FBufferScale <> 1) then
++        begin
++          TempDevWidth  := LogicalToDevice(Width,  FBufferScale);
++          TempDevHeight := LogicalToDevice(Height, FBufferScale);
++
++          if FCopyOriginalBuffer then
++            Result := (FOrigBuffer <> nil) and
++                      (FOrigBuffer.Width  = TempDevWidth) and
++                      (FOrigBuffer.Height = TempDevHeight)
++           else
++            Result := (FBuffer <> nil) and
++                      (FBuffer.Width  = TempDevWidth) and
++                      (FBuffer.Height = TempDevHeight);
++        end
++       else
+       if (TempScale = 1) then
+         begin
+           if FCopyOriginalBuffer then
+@@ -1709,12 +1637,4 @@ begin
+     end;
+ end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tbufferpanel.lrs}
+-  RegisterComponents('Chromium', [TBufferPanel]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/ucefbuttoncomponent.pas b/src/ucefbuttoncomponent.pas
+index 035ec9c..29e4aa1 100644
+--- a/src/ucefbuttoncomponent.pas
++++ b/src/ucefbuttoncomponent.pas
+@@ -17,7 +17,6 @@ uses
+   {$ELSE}
+     Classes,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
+     {$ENDIF}
+   {$ENDIF}
+   uCEFTypes, uCEFInterfaces, uCEFViewsFrameworkEvents, uCEFViewComponent;
+diff --git a/src/ucefchromium.pas b/src/ucefchromium.pas
+index 8f402e2..b3dbc0d 100644
+--- a/src/ucefchromium.pas
++++ b/src/ucefchromium.pas
+@@ -15,9 +15,9 @@ uses
+   {$IFDEF DELPHI16_UP}
+   {$IFDEF MSWINDOWS}WinApi.Windows,{$ENDIF} System.Classes, Vcl.Controls, Vcl.Graphics, Vcl.Forms,
+   {$ELSE}
+-    {$IFDEF MSWINDOWS}Windows,{$ENDIF} Classes, Controls, Graphics, Forms,
++    {$IFDEF MSWINDOWS}Windows,{$ENDIF} Classes, Vcl.Controls, Vcl.Graphics, Vcl.Forms,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
++    uCEFArtiVcl,
+     {$ELSE}
+     Messages,
+     {$ENDIF}
+@@ -97,10 +97,6 @@ type
+       function  TakeSnapshot(var aBitmap : TBitmap) : boolean;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ // *********************************************************
+ // ********************** ATTENTION ! **********************
+ // *********************************************************
+@@ -387,12 +383,4 @@ begin
+   {$ENDIF}
+ end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tchromium.lrs}
+-  RegisterComponents('Chromium', [TChromium]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/ucefchromiumcore.pas b/src/ucefchromiumcore.pas
+index 787782c..03d425a 100644
+--- a/src/ucefchromiumcore.pas
++++ b/src/ucefchromiumcore.pas
+@@ -18,8 +18,8 @@ uses
+   {$ELSE}
+     {$IFDEF MSWINDOWS}Windows, ActiveX, CommCtrl,{$ENDIF} Classes,
+     {$IFDEF FPC}
+-      LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
+-      {$IFDEF LINUX}xlib,{$ENDIF}
++      uCEFArti,
++      {$IFDEF LINUX}uCEFArtiX11,{$ENDIF}
+     {$ELSE}
+       Messages,
+     {$ENDIF}
+@@ -29,7 +29,6 @@ uses
+   uCEFConstants, uCEFTask, uCEFChromiumEvents,
+   {$IFDEF MSWINDOWS}uCEFDragAndDropMgr,{$ENDIF}    
+   {$IFDEF LINUXFMX}uCEFLinuxTypes,{$ENDIF}
+-  {$IFDEF LCLGTK3}uCEFLinuxFunctions,{$ENDIF}
+   uCEFChromiumOptions, uCEFChromiumFontOptions, uCEFPDFPrintOptions,
+   uCEFBrowserViewComponent, uCEFWindowInfoWrapper, uCEFPreferenceObserver,
+   uCEFSettingObserver;
+@@ -4560,7 +4559,7 @@ uses
+     {$ELSE}
+     SysUtils, Math,
+     {$IFDEF FPC}
+-      {$IFDEF LINUX}x, xatom,
++      {$IFDEF LINUX}
+         {$IFDEF LCLGTK2}gdk2x, gtk2,{$ENDIF}
+         {$IFDEF LCLGTK3}LazGLib2,{$ENDIF}
+         {$IFDEF LCLQT}qt4,{$ENDIF}
+@@ -6261,9 +6260,7 @@ begin
+                (PGtkWidget(TempParent)^.Window <> nil) then
+               FXDisplay := GDK_WINDOW_XDISPLAY(PGtkWidget(TempParent)^.Window);
+             {$ENDIF}
+-            {$IFDEF LCLGTK3}
+-            FXDisplay := gdk_x11_get_default_xdisplay();
+-            {$ENDIF}
++            FXDisplay := CefDefaultXDisplay; // Changed for Arti Studio
+             {$IF DEFINED(LCLQT) OR DEFINED(LCLQT5)}
+             FXDisplay := QX11Info_display();
+             {$IFEND}
+@@ -10588,7 +10585,7 @@ begin
+   TempXDisplay := XDisplay;
+ 
+   if (TempXDisplay <> nil) then
+-    XSetInputFocus(TempXDisplay, X.None, RevertToNone, CurrentTime);
++    XSetInputFocus(TempXDisplay, XNone, RevertToNone, CurrentTime);
+   {$ENDIF}{$ENDIF}
+ 
+   Browser.Host.SendCaptureLostEvent;
+diff --git a/src/ucefchromiumwindow.pas b/src/ucefchromiumwindow.pas
+index 8e0b70e..186ce48 100644
+--- a/src/ucefchromiumwindow.pas
++++ b/src/ucefchromiumwindow.pas
+@@ -15,9 +15,9 @@ uses
+   {$IFDEF DELPHI16_UP}
+     {$IFDEF MSWINDOWS}WinApi.Windows, WinApi.Messages,{$ENDIF} System.Classes, Vcl.Controls,
+   {$ELSE}
+-    {$IFDEF MSWINDOWS}Windows,{$ENDIF} Classes, Forms, Controls, Graphics,
++    {$IFDEF MSWINDOWS}Windows,{$ENDIF} Classes, Vcl.Forms, Vcl.Controls, Vcl.Graphics,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
++    uCEFArtiVcl,
+     {$ELSE}
+     Messages,
+     {$ENDIF}
+@@ -225,10 +225,6 @@ type
+       property OnAfterCreated   : TNotifyEvent    read FOnAfterCreated   write FOnAfterCreated;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ // *********************************************************
+ // ********************** ATTENTION ! **********************
+ // *********************************************************
+@@ -313,6 +309,11 @@ begin
+         {$ENDIF}
+       {$ENDIF}
+     end;
++
++  {$IFDEF MACOSX}
++  // Changed for Arti Studio: with cbaClose, CEF would close the whole window that the browser is in.
++  if DestroyChildWindow then aAction := cbaDelay;
++  {$ENDIF}
+ end;
+ 
+ procedure TChromiumWindow.WebBrowser_OnBeforeClose(Sender: TObject; const browser: ICefBrowser);
+@@ -422,12 +423,4 @@ begin
+   {$ENDIF}
+ end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tchromiumwindow.lrs}
+-  RegisterComponents('Chromium', [TChromiumWindow]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/uceflabelbuttoncomponent.pas b/src/uceflabelbuttoncomponent.pas
+index 04176d4..e11dd77 100644
+--- a/src/uceflabelbuttoncomponent.pas
++++ b/src/uceflabelbuttoncomponent.pas
+@@ -17,7 +17,6 @@ uses
+   {$ELSE}
+     Classes,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
+     {$ENDIF}
+   {$ENDIF}
+   uCEFTypes, {$IFDEF DELPHI16_UP}uCEFConstants,{$ENDIF} uCEFInterfaces, uCEFButtonComponent;
+@@ -106,10 +105,6 @@ type
+       property  AsMenuButton                          : ICefMenuButton  read GetAsMenuButton;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ // *********************************************************
+ // ********************** ATTENTION ! **********************
+ // *********************************************************
+@@ -265,12 +260,4 @@ begin
+   if Initialized then AsLabelButton.SetMaximumSize(size_);
+ end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tceflabelbuttoncomponent.lrs}
+-  RegisterComponents('Chromium Views Framework', [TCEFLabelButtonComponent]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/uceflibfunctions.pas b/src/uceflibfunctions.pas
+index 6db77b5..0864c97 100644
+--- a/src/uceflibfunctions.pas
++++ b/src/uceflibfunctions.pas
+@@ -13,7 +13,7 @@ interface
+ 
+ uses
+   {$IFDEF LINUX}
+-    {$IFDEF FPC}xlib,{$ENDIF}
++    {$IFDEF FPC}uCEFArtiX11,{$ENDIF}
+     {$IFDEF FMX}uCEFLinuxTypes,{$ENDIF}
+   {$ENDIF}
+   uCEFTypes;
+diff --git a/src/uceflinkedwincontrolbase.pas b/src/uceflinkedwincontrolbase.pas
+index fb92147..60c726b 100644
+--- a/src/uceflinkedwincontrolbase.pas
++++ b/src/uceflinkedwincontrolbase.pas
+@@ -18,8 +18,8 @@ uses
+   {$IFDEF DELPHI16_UP}
+     {$IFDEF MSWINDOWS}WinApi.Windows, WinApi.Messages,{$ENDIF} System.Classes, Vcl.Controls, Vcl.Graphics,
+   {$ELSE}
+-    {$IFDEF MSWINDOWS}Windows, Messages,{$ENDIF} Classes, Controls,
+-    {$IFDEF FPC}{$IFDEF MACOSX}CocoaAll,{$ENDIF}LCLProc, LCLType, LCLIntf,{$ENDIF}
++    {$IFDEF MSWINDOWS}Windows, Messages,{$ENDIF} Classes, Vcl.Controls,
++    {$IFDEF FPC}{$IFDEF MACOSX}CocoaAll,{$ENDIF}uCEFTypes, uCEFArti,{$ENDIF}
+   {$ENDIF}
+   uCEFWinControl, uCEFChromium;
+ 
+@@ -43,7 +43,7 @@ type
+       {$IFDEF FPC}
+       procedure SetVisible(Value: Boolean); override;
+       {$ENDIF}
+-      function  GetChildWindowHandle : {$IFNDEF MSWINDOWS}{$IFDEF FPC}LclType.{$ENDIF}{$ENDIF}THandle; override;
++      function  GetChildWindowHandle : TCefWindowHandle; override;
+       {$IFDEF MSWINDOWS}
+       procedure WndProc(var aMessage: TMessage); override;
+       {$ENDIF}
+@@ -68,6 +68,11 @@ type
+ 
+ implementation
+ 
++{$IFDEF LINUX}
++uses
++  uCEFMiscFunctions;
++{$ENDIF}
++
+ { TCEFLinkedWinControlBase }
+ 
+ constructor TCEFLinkedWinControlBase.Create(AOwner: TComponent);
+@@ -127,7 +132,7 @@ begin
+ end;
+ {$ENDIF}
+ 
+-function TCEFLinkedWinControlBase.GetChildWindowHandle: THandle;
++function TCEFLinkedWinControlBase.GetChildWindowHandle: TCefWindowHandle;
+ begin
+   Result := 0;
+ 
+@@ -187,11 +192,8 @@ begin
+      (Chromium <> nil) and
+      Chromium.Initialized then
+     begin
+-      {$IF DEFINED(LCLQT) OR DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+-      Chromium.UpdateBrowserSize(0, 0, Width, Height);
+-      {$ELSE}
+-      Chromium.UpdateBrowserSize(Left, Top, Width, Height);
+-      {$IFEND}
++      // Changed for Arti Studio: every control has an X11 window of its own, which the browser fills.
++      Chromium.UpdateBrowserSize(0, 0, LogicalToDevice(Width, CefScreenScale), LogicalToDevice(Height, CefScreenScale));
+     end;
+   {$ENDIF}
+ 
+diff --git a/src/uceflinkedwindowparent.pas b/src/uceflinkedwindowparent.pas
+index 8219f30..f5aeeb7 100644
+--- a/src/uceflinkedwindowparent.pas
++++ b/src/uceflinkedwindowparent.pas
+@@ -15,9 +15,8 @@ uses
+   {$IFDEF DELPHI16_UP}
+     System.Classes, Vcl.Controls,
+   {$ELSE}
+-    Classes, Forms, Controls, Graphics,
++    Classes, Vcl.Forms, Vcl.Controls, Vcl.Graphics,
+     {$IFDEF FPC}
+-      LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
+     {$ELSE}
+       Messages,
+     {$ENDIF}
+@@ -56,10 +55,6 @@ type
+   end;
+ 
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ implementation
+ 
+ constructor TCEFLinkedWindowParent.Create(AOwner : TComponent);
+@@ -87,12 +82,4 @@ begin
+   if (aValue <> nil) then aValue.FreeNotification(Self);
+ end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tceflinkedwindowparent.lrs}
+-  RegisterComponents('Chromium', [TCEFLinkedWindowParent]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/ucefmenubuttoncomponent.pas b/src/ucefmenubuttoncomponent.pas
+index a433576..7f08f26 100644
+--- a/src/ucefmenubuttoncomponent.pas
++++ b/src/ucefmenubuttoncomponent.pas
+@@ -17,7 +17,6 @@ uses
+   {$ELSE}
+     Classes,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
+     {$ENDIF}
+   {$ENDIF}
+   uCEFTypes, {$IFDEF DELPHI16_UP}uCEFConstants,{$ENDIF} uCEFInterfaces, uCEFViewsFrameworkEvents, uCEFLabelButtonComponent;
+@@ -74,10 +73,6 @@ type
+       property OnMenuButtonPressed   : TOnMenuButtonPressedEvent     read FOnMenuButtonPressed     write FOnMenuButtonPressed;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ // *********************************************************
+ // ********************** ATTENTION ! **********************
+ // *********************************************************
+@@ -194,12 +189,4 @@ begin
+     FMenuButton.TriggerMenu;
+ end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tcefmenubuttoncomponent.lrs}
+-  RegisterComponents('Chromium Views Framework', [TCEFMenuButtonComponent]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/ucefmiscfunctions.pas b/src/ucefmiscfunctions.pas
+index 9073adb..d0302df 100644
+--- a/src/ucefmiscfunctions.pas
++++ b/src/ucefmiscfunctions.pas
+@@ -31,7 +31,7 @@ uses
+   {$ELSE}
+     {$IFDEF MSWINDOWS}Windows, ActiveX, ShellApi, Registry,{$ENDIF}
+     {$IFDEF DELPHI14_UP}Types, IOUtils,{$ENDIF} Classes, SysUtils, Math,
+-    {$IFDEF FPC}LCLType, LazFileUtils,{$IFNDEF MSWINDOWS}InterfaceBase, Forms,{$ENDIF}{$ENDIF}
++    {$IFDEF FPC}uCEFArti,{$ENDIF}
+     {$IFDEF LINUXFPC}
+       {$IFDEF LCLGTK2}gtk2proc, gtk2int, Gtk2Def, gdk2x, Gtk2Extra,{$ENDIF}
+       {$IFDEF LCLGTK3}LazGLib2,{$ENDIF}
+@@ -3349,20 +3349,8 @@ begin
+ 
+   {$IFDEF LINUX}
+     {$IFDEF FPC}
+-      Result := 0;
+-
+-      if (Application                  <> nil) and
+-         (Application.MainForm         <> nil) and
+-         (Application.MainForm.Monitor <> nil) then
+-        Result := Application.MainForm.Monitor.PixelsPerInch
+-       else
+-        if (screen <> nil) then
+-          begin
+-            if (WidgetSet <> nil) and (screen.PrimaryMonitor <> nil) then
+-              Result := screen.PrimaryMonitor.PixelsPerInch
+-             else
+-              Result := screen.PixelsPerInch;
+-          end;
++      // Changed for Arti Studio: without the VCL, because the helper programs do not have it.
++      Result := round(CefScreenScale * USER_DEFAULT_SCREEN_DPI);
+ 
+       // Workaround for a VirtualBox issue.
+       if (Result = 0) then
+diff --git a/src/ucefoauth2helper.pas b/src/ucefoauth2helper.pas
+index ccc6864..38bc64f 100644
+--- a/src/ucefoauth2helper.pas
++++ b/src/ucefoauth2helper.pas
+@@ -118,7 +118,7 @@ implementation
+ 
+ uses
+   {$IFDEF DELPHI22_UP}System.Hash,{$ENDIF}
+-  {$IFDEF FPC}DCPSha256,{$ENDIF}
++  {$IFDEF FPC}fpsha256,{$ENDIF}
+   uCEFMiscFunctions, uCEFJson;
+ 
+ constructor TCEFOAuth2Helper.Create;
+@@ -270,21 +270,22 @@ end;
+ {$IFDEF FPC}
+ function TCEFOAuth2Helper.CalculateSHA256Hash(const aString : ustring) : TCefCustomByteArray;
+ var
+-  TempSHA256 : TDCP_sha256;
++  // Changed for Arti Studio: Free Pascal has this hash, so DCPcrypt is not needed.
+   TempString : AnsiString;
++  TempBytes  : TBytes;
++  TempHash   : TBytes;
+ begin
++  TempString := AnsiString(aString);
++  TempBytes  := nil;
++  TempHash   := nil;
++  SetLength(TempBytes, length(TempString));
++  if (length(TempString) > 0) then
++    Move(TempString[1], TempBytes[0], length(TempString));
++  TSHA256.DigestBytes(TempBytes, TempHash);
+   Result := nil;
+-  try
+-    TempSHA256 := TDCP_sha256.Create(nil);
+-    TempSHA256.Burn;
+-    TempSHA256.Init;
+-    TempString := AnsiString(aString);
+-    TempSHA256.Update(TempString[1], length(TempString));
+-    SetLength(Result, 32);
+-    TempSHA256.Final(Result[0]);
+-  finally
+-    FreeAndNil(TempSHA256);
+-  end;
++  SetLength(Result, length(TempHash));
++  if (length(TempHash) > 0) then
++    Move(TempHash[0], Result[0], length(TempHash));
+ end;
+ {$ELSE}
+ {$IFDEF DELPHI22_UP}
+diff --git a/src/ucefosrbrowserwindow.pas b/src/ucefosrbrowserwindow.pas
+index ca4052c..35156c3 100644
+--- a/src/ucefosrbrowserwindow.pas
++++ b/src/ucefosrbrowserwindow.pas
+@@ -9,16 +9,13 @@
+ interface
+ 
+ uses
+-  {$IFDEF DARWIN}  // $IFDEF MACOSX
+-  uCEFLazarusCocoa,
+-  {$ENDIF}
+   {$IFDEF FPC}
+-  LResources, PropEdits,
++  uCEFArti, uCEFArtiVcl,
+   {$ENDIF}
+   uCEFApplication, uCEFTypes, uCEFInterfaces, uCEFBufferPanel,
+   uCEFBrowserWindow, uCEFMiscFunctions, uCEFConstants, uCEFChromiumEvents,
+-  Forms, ExtCtrls, LCLType, Graphics,
+-  Controls, syncobjs, Classes, sysutils, math;
++  Vcl.Forms, Vcl.ExtCtrls, Vcl.Graphics, System.UITypes,
++  Vcl.Controls, syncobjs, Classes, sysutils, math;
+ 
+ type
+ 
+@@ -82,6 +79,7 @@ type
+       FSelectedRange   : TCefRange;
+ 
+       FLastKeyDown: Word;
++      FLastMousePos: TPoint; // Added for Arti Studio: its VCL does not tell where the mouse is.
+ 
+       procedure AsyncInvalidate(Data: PtrInt);
+       procedure AsyncResize(Data: PtrInt);
+@@ -141,8 +139,10 @@ type
+       function    getModifiers(Shift: TShiftState): TCefEventFlags;
+       function    getKeyModifiers(Shift: TShiftState): TCefEventFlags;
+       function    GetButton(Button: TMouseButton): TCefMouseButtonType;
+-      procedure   DestroyHandle; override;
+-      procedure   RealizeBounds; override;
++      // Changed for Arti Studio: its VCL has these three in place of CreateHandle, DestroyHandle and RealizeBounds.
++      procedure   CreateWidget; override;
++      procedure   DestroyWidget; override;
++      procedure   BoundsChanged; override;
+ 
+       procedure   DoEnter; override;
+       procedure   DoExit; override;
+@@ -157,21 +157,20 @@ type
+       (* Key input works only for windows.
+       *)
+       procedure   KeyDown(var Key: Word; Shift: TShiftState); override;
+-      procedure   UTF8KeyPress(var UTF8Key: TUTF8Char); override;
++      // Changed for Arti Studio: these take the place of UTF8KeyPress. With them, input methods work too.
++      function    TextInputRect(out R: TRect): boolean; override;
++      procedure   TextInput(const S: string); override;
++      procedure   SendChar(aChar: WideChar);
+       procedure   KeyUp(var Key: Word; Shift: TShiftState); override;
+-      {$IFDEF MSWINDOWS}
+       procedure DoOnIMECancelComposition; override;
+       procedure DoOnIMECommitText(const aText : ustring; const replacement_range : PCefRange; relative_cursor_pos : integer); override;
+       procedure DoOnIMESetComposition(const aText : ustring; const underlines : TCefCompositionUnderlineDynArray; const replacement_range, selection_range : TCefRange); override;
+-      {$ENDIF}
+-      procedure CaptureChanged; override;
+ 
+       procedure   DoOnCreated(Sender: TObject);
+       procedure   DoOnClosed(Sender: TObject);
+     public
+       constructor Create(AOwner: TComponent); override;
+       destructor  Destroy; override;
+-      procedure   CreateHandle; override;
+ 
+       procedure   CloseBrowser(aForceClose: boolean);
+       procedure   WaitForBrowserClosed;
+@@ -198,11 +197,6 @@ type
+       property    OnUtf8KeyPress: TBrowserUTF8KeyPressEvent read FOnUtf8KeyPress write FOnUtf8KeyPress;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+-
+ implementation
+ 
+ { TOsrBrowserWindow }
+@@ -267,7 +261,7 @@ end;
+ procedure TOsrBrowserWindow.DoGetChromiumPopupSize(Sender: TObject;
+   const browser: ICefBrowser; const rect: PCefRect);
+ begin
+-  LogicalToDevice(rect^, ScreenScale);
++  LogicalToDevice(rect^, BufferScale); // Changed for Arti Studio
+ 
+   FPopUpRect.Left   := rect^.x;
+   FPopUpRect.Top    := rect^.y;
+@@ -348,7 +342,7 @@ begin
+   TempRect.width  := DeviceToLogical(Width,  TempScale);
+   TempRect.height := DeviceToLogical(Height, TempScale);
+ 
+-  screenInfo.device_scale_factor := TempScale;
++  screenInfo.device_scale_factor := BufferScale; // Changed for Arti Studio
+   screenInfo.depth               := 0;
+   screenInfo.depth_per_component := 0;
+   screenInfo.is_monochrome       := Ord(False);
+@@ -399,10 +393,6 @@ var
+   TempForcedResize : boolean;
+   TempBitmap : TBitmap;
+   TempSrcRect : TRect;
+-  {$IFDEF DARWIN}
+-  s: PByte;
+-  ls: integer;
+-  {$ENDIF}
+ begin
+   try
+     FResizeCS.Acquire;
+@@ -420,13 +410,11 @@ begin
+ 
+                 FPopUpBitmap             := TBitmap.Create;
+                 FPopUpBitmap.PixelFormat := pf32bit;
+-                FPopUpBitmap.HandleType  := bmDIB;
+                 FPopUpBitmap.Width       := aWidth;
+                 FPopUpBitmap.Height      := aHeight;
+               end;
+ 
+             TempBitmap := FPopUpBitmap;
+-            TempBitmap.BeginUpdate;
+ 
+             TempWidth  := FPopUpBitmap.Width;
+             TempHeight := FPopUpBitmap.Height;
+@@ -436,7 +424,6 @@ begin
+             TempForcedResize := UpdateBufferDimensions(aWidth, aHeight) or not(BufferIsResized(False));
+ 
+             TempBitmap := Buffer;
+-            TempBitmap.BeginUpdate;
+ 
+             TempWidth  := BufferWidth;
+             TempHeight := BufferHeight;
+@@ -449,7 +436,7 @@ begin
+           begin
+             if (dirtyRects^[n].x >= 0) and (dirtyRects^[n].y >= 0) then
+               begin
+-                TempLineSize := min(dirtyRects^[n].width, TempWidth - dirtyRects^[n].x) {$IFnDEF DARWIN}* SizeOf(TRGBQuad){$ENDIF};
++                TempLineSize := min(dirtyRects^[n].width, TempWidth - dirtyRects^[n].x) * SizeOf(TRGBQuad);
+ 
+                 if (TempLineSize > 0) then
+                   begin
+@@ -468,18 +455,8 @@ begin
+                         dst            := @PByte(TempBufferBits)[TempDstOffset];
+                         {$warnings on}
+ 
+-                        {$IFDEF DARWIN}
+-                        ls := TempLineSize;
+-                        s  := src;
+-                        while ls > 0 do begin
+-                          PCardinal(dst)^ := (s[0] shl 24) or (s[1] shl 16) or (s[2] shl 8) or s[3];
+-                          inc(dst, 4);
+-                          inc(s, 4);
+-                          dec(ls);
+-                        end;
+-                        {$ELSE}
++                        // Changed for Arti Studio: its bitmaps have the order of CEF on every system.
+                         Move(src^, dst^, TempLineSize);
+-                        {$ENDIF}
+ 
+ 
+                         Inc(src, SrcStride);
+@@ -491,7 +468,6 @@ begin
+             inc(n);
+           end;
+ 
+-        TempBitmap.EndUpdate;
+ 
+         if FShowPopup and (FPopUpBitmap <> nil) then
+           begin
+@@ -570,31 +546,32 @@ begin
+   FChromium.CreateBrowser(nil);
+ end;
+ 
+-procedure TOsrBrowserWindow.CreateHandle;
++procedure TOsrBrowserWindow.CreateWidget;
+ begin
+-  inherited CreateHandle;
++  inherited CreateWidget;
+   if not (csDesigning in ComponentState) then begin
+     GlobalCEFApp.AddContextInitializedHandler(@DoCreateBrowserAfterContext);
+   end;
+ end;
+ 
+-procedure TOsrBrowserWindow.DestroyHandle;
++procedure TOsrBrowserWindow.DestroyWidget;
+ begin
+   if (GlobalCEFApp = nil) or
+      (not FChromium.HasBrowser) or
+      (csDesigning in ComponentState)
+   then begin
+-    inherited DestroyHandle;
++    inherited DestroyWidget;
+     exit;
+   end;
+ 
+   FChromium.CloseBrowser(True);
+-  inherited DestroyHandle;
++  inherited DestroyWidget;
+ end;
+ 
+-procedure TOsrBrowserWindow.RealizeBounds;
++procedure TOsrBrowserWindow.BoundsChanged;
+ begin
+-  inherited RealizeBounds;
++  inherited BoundsChanged;
++  if not(HandleAllocated) then exit;
+   Chromium.NotifyMoveOrResizeStarted;
+   AsyncResize(0);
+ end;
+@@ -654,8 +631,8 @@ var
+ begin
+   inherited MouseUp(Button, Shift, X, Y);
+   IsHandled := False;
+-  if FOnMouseDown <> nil then
+-    FOnMouseDown(Self, Button, Shift, X, Y, IsHandled);
++  if FOnMouseUp <> nil then // Changed for Arti Studio: was OnMouseDown
++    FOnMouseUp(Self, Button, Shift, X, Y, IsHandled);
+   if IsHandled then
+     exit;
+ 
+@@ -677,6 +654,7 @@ var
+   IsHandled: Boolean;
+ begin
+   inherited MouseMove(Shift, X, Y);
++  FLastMousePos := Point(X, Y);
+   IsHandled := False;
+   if FOnMouseMove <> nil then
+     FOnMouseMove(Self, Shift, X, Y, IsHandled);
+@@ -697,7 +675,7 @@ var
+ begin
+   inherited MouseEnter;
+ 
+-  TempPoint           := ScreenToClient(mouse.CursorPos);
++  TempPoint           := FLastMousePos;
+   TempEvent.x         := TempPoint.x;
+   TempEvent.y         := TempPoint.y;
+   TempEvent.modifiers := EVENTFLAG_NONE;
+@@ -712,8 +690,7 @@ var
+ begin
+   inherited MouseLeave;
+ 
+-  TempPoint := ScreenToClient(mouse.CursorPos);
+-  TempPoint := ScreenToclient(TempPoint);
++  TempPoint := FLastMousePos;
+   TempEvent.x         := TempPoint.x;
+   TempEvent.y         := TempPoint.y;
+   {$IFDEF MSWINDOWS}
+@@ -766,14 +743,11 @@ begin
+   FLastKeyDown := Key;
+   if (Key <> 0) and (Chromium <> nil) then
+     begin
++      TempKeyEvent.size                    := SizeOf(TempKeyEvent);
+       TempKeyEvent.kind                    := CEF_KEY_EVENT_RAWKEYDOWN;
+       TempKeyEvent.modifiers               := getModifiers(Shift);
+       TempKeyEvent.windows_key_code        := Key;
+-      {$IFDEF DARWIN}  // $IFDEF MACOSX
+-      TempKeyEvent.native_key_code         := LastMacOsKeyDownCode;
+-      {$ELSE}
+-      TempKeyEvent.native_key_code         := 0;
+-      {$ENDIF}
++      TempKeyEvent.native_key_code         := CefNativeKeyCode; // Changed for Arti Studio
+       TempKeyEvent.is_system_key           := ord(False);
+       TempKeyEvent.character               := #0;
+       TempKeyEvent.unmodified_character    := #0;
+@@ -781,51 +755,57 @@ begin
+ 
+       Chromium.SendKeyEvent(@TempKeyEvent);
+ 
+-      if (Key in [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_TAB]) then Key := 0;
++      // Changed for Arti Studio: Return is no text for its VCL, but a character for CEF.
++      if (Key = vkReturn) then SendChar(#13);
++      if (Key in [vkLeft, vkRight, vkUp, vkDown, vkTab, vkReturn, vkEscape]) then Key := 0;
+     end;
+ 
+   inherited KeyDown(Key, Shift);
+ end;
+ 
+-procedure TOsrBrowserWindow.UTF8KeyPress(var UTF8Key: TUTF8Char);
++// Changed for Arti Studio: its VCL calls TextInput for all text, also for that of an input method.
++function TOsrBrowserWindow.TextInputRect(out R: TRect): boolean;
++begin
++  inherited TextInputRect(R);
++  Result := not(csDesigning in ComponentState);
++end;
++
++procedure TOsrBrowserWindow.TextInput(const S: string);
+ var
+-  TempKeyEvent : TCefKeyEvent;
+-  TempString   : UnicodeString;
+-  IsHandled: Boolean;
++  TempKey    : TUTF8Char;
++  TempString : UnicodeString;
++  IsHandled  : Boolean;
+ begin
++  TempKey   := S;
+   IsHandled := False;
+   if FOnUtf8KeyPress <> nil then
+-    FOnUtf8KeyPress(Self, UTF8Key, IsHandled);
+-  if IsHandled then begin
+-    inherited UTF8KeyPress(UTF8Key);
++    FOnUtf8KeyPress(Self, TempKey, IsHandled);
++  if IsHandled then
+     exit;
+-  end;
+ 
+-  if Focused then
+-    begin
+-      TempString := UTF8Decode(UTF8Key);
++  TempString := UTF8Decode(TempKey);
+ 
+-      if (length(TempString) > 0) then
+-        begin
+-          TempKeyEvent.kind                    := CEF_KEY_EVENT_CHAR;
+-          {$IFDEF MSWINDOWS}
+-          TempKeyEvent.modifiers               := GetCefKeyboardModifiers(WParam(TempString[1]), 0);
+-          TempKeyEvent.windows_key_code        := ord(TempString[1]);
+-          {$ELSE}
+-          TempKeyEvent.modifiers               := getKeyModifiers(GetKeyShiftState);
+-          TempKeyEvent.windows_key_code        := FLastKeyDown;
+-          {$ENDIF}
+-          TempKeyEvent.native_key_code         := 0;
+-          TempKeyEvent.is_system_key           := ord(False);
+-          TempKeyEvent.character               := TempString[1];
+-          TempKeyEvent.unmodified_character    := TempString[1];
+-          TempKeyEvent.focus_on_editable_field := ord(False);
+-
+-          Chromium.SendKeyEvent(@TempKeyEvent);
+-        end;
+-    end;
++  // A single character is a key for the scripts of the page. Everything else is text.
++  if (length(TempString) = 1) and (TempString[1] < #128) and not(FComposing) then
++    SendChar(TempString[1])
++   else
++    inherited TextInput(TempKey);
++end;
++
++procedure TOsrBrowserWindow.SendChar(aChar: WideChar);
++var
++  TempKeyEvent : TCefKeyEvent;
++begin
++  FillChar(TempKeyEvent, SizeOf(TempKeyEvent), 0);
++  TempKeyEvent.size                 := SizeOf(TempKeyEvent);
++  TempKeyEvent.kind                 := CEF_KEY_EVENT_CHAR;
++  TempKeyEvent.modifiers            := EVENTFLAG_NONE;
++  TempKeyEvent.windows_key_code     := ord(aChar);
++  TempKeyEvent.native_key_code      := CefNativeKeyCode;
++  TempKeyEvent.character            := aChar;
++  TempKeyEvent.unmodified_character := aChar;
+ 
+-  inherited UTF8KeyPress(UTF8Key);
++  Chromium.SendKeyEvent(@TempKeyEvent);
+ end;
+ 
+ procedure TOsrBrowserWindow.KeyUp(var Key: Word; Shift: TShiftState);
+@@ -843,6 +823,7 @@ begin
+ 
+   if (Key <> 0) and (Chromium <> nil) then
+     begin
++      TempKeyEvent.size                    := SizeOf(TempKeyEvent);
+       TempKeyEvent.kind                    := CEF_KEY_EVENT_KEYUP;
+       TempKeyEvent.modifiers               := getModifiers(Shift);
+       TempKeyEvent.windows_key_code        := Key;
+@@ -858,7 +839,6 @@ begin
+   inherited KeyUp(Key, Shift);
+ end;
+ 
+-{$IFDEF MSWINDOWS}
+ procedure TOsrBrowserWindow.DoOnIMECancelComposition;
+ begin
+   inherited DoOnIMECancelComposition;
+@@ -879,14 +859,6 @@ begin
+   inherited DoOnIMESetComposition(aText, underlines, replacement_range, selection_range);
+   Chromium.IMESetComposition(aText, underlines, @replacement_range, @selection_range);
+ end;
+-{$ENDIF}
+-
+-procedure TOsrBrowserWindow.CaptureChanged;
+-begin
+-  inherited CaptureChanged;
+-
+-  if (Chromium <> nil) then Chromium.SendCaptureLostEvent;
+-end;
+ 
+ procedure TOsrBrowserWindow.DoOnCreated(Sender: TObject);
+ begin
+@@ -926,8 +898,9 @@ begin
+   FChromium.OnIMECompositionRangeChanged := @DoGetChromiumIMECompositionRangeChanged;
+ 
+   inherited Create(AOwner);
+-  ControlStyle := ControlStyle + [csOwnedChildrenNotSelectable];
+-  CopyOriginalBuffer := true;
++  // Changed for Arti Studio: DoChromiumPaint fills the buffer itself, in the main thread.
++  CopyOriginalBuffer := false;
++  BufferScale        := CefScreenScale;
+ end;
+ 
+ destructor TOsrBrowserWindow.Destroy;
+@@ -973,25 +946,5 @@ begin
+ end;
+ 
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/TOsrBrowserWindow.lrs}
+-  RegisterComponents('Chromium', [TOsrBrowserWindow]);
+-  RegisterClass(TEmbeddedOsrChromium);
+-  RegisterPropertyEditor(TypeInfo(TOnClose),                      TEmbeddedOsrChromium,'OnClose',THiddenPropertyEditor);
+-  RegisterPropertyEditor(TypeInfo(TOnPaint),                      TEmbeddedOsrChromium,'OnPaint',THiddenPropertyEditor);
+-  RegisterPropertyEditor(TypeInfo(TOnGetViewRect),                TEmbeddedOsrChromium,'OnGetViewRect',THiddenPropertyEditor);
+-  RegisterPropertyEditor(TypeInfo(TOnCursorChange),               TEmbeddedOsrChromium,'OnCursorChange',THiddenPropertyEditor);
+-  RegisterPropertyEditor(TypeInfo(TOnGetScreenPoint),             TEmbeddedOsrChromium,'OnGetScreenPoint',THiddenPropertyEditor);
+-  RegisterPropertyEditor(TypeInfo(TOnGetScreenInfo),              TEmbeddedOsrChromium,'OnGetScreenInfo',THiddenPropertyEditor);
+-  RegisterPropertyEditor(TypeInfo(TOnPopupShow),                  TEmbeddedOsrChromium,'OnPopupShow',THiddenPropertyEditor);
+-  RegisterPropertyEditor(TypeInfo(TOnPopupSize),                  TEmbeddedOsrChromium,'OnPopupSize',THiddenPropertyEditor);
+-  RegisterPropertyEditor(TypeInfo(TOnTooltip),                    TEmbeddedOsrChromium,'OnTooltip',THiddenPropertyEditor);
+-  RegisterPropertyEditor(TypeInfo(TOnBeforePopup),                TEmbeddedOsrChromium,'OnBeforePopup',THiddenPropertyEditor);
+-  RegisterPropertyEditor(TypeInfo(TOnIMECompositionRangeChanged), TEmbeddedOsrChromium,'OnIMECompositionRangeChanged',THiddenPropertyEditor);
+-end;
+-{$ENDIF}
+-
+ end.
+ 
+diff --git a/src/ucefpanelcomponent.pas b/src/ucefpanelcomponent.pas
+index 36815b5..2c0a6a2 100644
+--- a/src/ucefpanelcomponent.pas
++++ b/src/ucefpanelcomponent.pas
+@@ -17,7 +17,6 @@ uses
+   {$ELSE}
+     Classes,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
+     {$ENDIF}
+   {$ENDIF}
+   uCEFTypes, {$IFDEF DELPHI16_UP}uCEFConstants,{$ENDIF} uCEFInterfaces, uCEFViewComponent;
+@@ -99,10 +98,6 @@ type
+       property ChildViewCount : NativeUInt   read GetChildViewCount;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ // *********************************************************
+ // ********************** ATTENTION ! **********************
+ // *********************************************************
+@@ -259,12 +254,4 @@ begin
+ end;
+ 
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tcefpanelcomponent.lrs}
+-  RegisterComponents('Chromium Views Framework', [TCEFPanelComponent]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/ucefscrollviewcomponent.pas b/src/ucefscrollviewcomponent.pas
+index efefafb..0718891 100644
+--- a/src/ucefscrollviewcomponent.pas
++++ b/src/ucefscrollviewcomponent.pas
+@@ -17,7 +17,6 @@ uses
+   {$ELSE}
+     Classes,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
+     {$ENDIF}
+   {$ENDIF}
+   uCEFTypes, {$IFDEF DELPHI16_UP}uCEFConstants,{$ENDIF} uCEFInterfaces, uCEFViewComponent;
+@@ -78,10 +77,6 @@ type
+       property  HasVerticalScrollbar      : boolean       read GetHasVerticalScrollbar;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ // *********************************************************
+ // ********************** ATTENTION ! **********************
+ // *********************************************************
+@@ -215,12 +210,4 @@ begin
+     Result := 0;
+ end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tcefscrollviewcomponent.lrs}
+-  RegisterComponents('Chromium Views Framework', [TCEFScrollViewComponent]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/ucefsentinel.pas b/src/ucefsentinel.pas
+index aba34ab..5819cba 100644
+--- a/src/ucefsentinel.pas
++++ b/src/ucefsentinel.pas
+@@ -16,9 +16,9 @@ uses
+     {$IFDEF MSWINDOWS}WinApi.Windows, WinApi.Messages,{$ENDIF}
+     System.Classes, Vcl.Controls, Vcl.ExtCtrls, System.SysUtils, System.SyncObjs, System.Math,
+   {$ELSE}
+-    {$IFDEF MSWINDOWS}Windows, {$ENDIF} Classes, Controls, ExtCtrls, SysUtils, SyncObjs, Math,
++    {$IFDEF MSWINDOWS}Windows, {$ENDIF} Classes, Vcl.Controls, Vcl.ExtCtrls, SysUtils, SyncObjs, Math,
+     {$IFDEF FPC}
+-    LCLIntf, LResources, Forms,
++    uCEFArtiVcl, Vcl.Forms,
+     {$ELSE}
+     Messages,
+     {$ENDIF}
+@@ -120,10 +120,6 @@ type
+       property OnClose         : TNotifyEvent     read FOnClose          write FOnClose;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ implementation
+ 
+ uses
+@@ -309,12 +305,4 @@ begin
+   end;
+ end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tcefsentinel.lrs}
+-  RegisterComponents('Chromium', [TCEFSentinel]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/ucefservercomponent.pas b/src/ucefservercomponent.pas
+index 9a516a7..b72d7df 100644
+--- a/src/ucefservercomponent.pas
++++ b/src/ucefservercomponent.pas
+@@ -17,7 +17,6 @@ uses
+   {$ELSE}
+     Classes, Math,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
+     {$ELSE}
+     Messages,
+     {$ENDIF}
+@@ -278,10 +277,6 @@ type
+       property OnWebSocketMessage     : TOnWebSocketMessage     read FOnWebSocketMessage    write FOnWebSocketMessage;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ // *********************************************************
+ // ********************** ATTENTION ! **********************
+ // *********************************************************
+@@ -507,12 +502,4 @@ begin
+   if Initialized then FServer.SendWebSocketMessage(connection_id, data, data_size);
+ end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tcefservercomponent.lrs}
+-  RegisterComponents('Chromium', [TCEFServerComponent]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/uceftextfieldcomponent.pas b/src/uceftextfieldcomponent.pas
+index 98b58c6..3415cf6 100644
+--- a/src/uceftextfieldcomponent.pas
++++ b/src/uceftextfieldcomponent.pas
+@@ -17,7 +17,6 @@ uses
+   {$ELSE}
+     Classes,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
+     {$ENDIF}
+   {$ENDIF}
+   uCEFTypes, {$IFDEF DELPHI16_UP}uCEFConstants,{$ENDIF} uCEFInterfaces, uCEFViewsFrameworkEvents, uCEFViewComponent;
+@@ -193,10 +192,6 @@ type
+       property  OnTextfieldKeyboardEvent : TOnTextfieldKeyboardEvent   read FOnTextfieldKeyboardEvent   write FOnTextfieldKeyboardEvent;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ // *********************************************************
+ // ********************** ATTENTION ! **********************
+ // *********************************************************
+@@ -456,13 +451,4 @@ begin
+     FTextfield.SetAccessibleName(name_);
+ end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tceftextfieldcomponent.lrs}
+-  RegisterComponents('Chromium Views Framework', [TCEFTextfieldComponent]);
+-end;
+-{$ENDIF}
+-
+-
+ end.
+diff --git a/src/uceftimerworkscheduler.pas b/src/uceftimerworkscheduler.pas
+index 28e8c78..1535caa 100644
+--- a/src/uceftimerworkscheduler.pas
++++ b/src/uceftimerworkscheduler.pas
+@@ -22,9 +22,9 @@ uses
+     Vcl.ExtCtrls,
+     {$ENDIF}
+   {$ELSE}
+-    Classes, {$IFDEF MSWINDOWS}Windows,{$ENDIF} ExtCtrls,
++    Classes, {$IFDEF MSWINDOWS}Windows,{$ENDIF} Vcl.ExtCtrls,
+     {$IFDEF FPC}
+-    Forms,
++    Vcl.Forms, uCEFArtiVcl,
+     {$ELSE}
+     Messages,
+     {$ENDIF}
+diff --git a/src/ucefurlrequestclientcomponent.pas b/src/ucefurlrequestclientcomponent.pas
+index 915bfd3..269a1f7 100644
+--- a/src/ucefurlrequestclientcomponent.pas
++++ b/src/ucefurlrequestclientcomponent.pas
+@@ -17,7 +17,6 @@ uses
+   {$ELSE}
+     Classes,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
+     {$ELSE}
+     Messages,
+     {$ENDIF}
+@@ -138,10 +137,6 @@ type
+       property OnCreateURLRequest   : TNotifyEvent           read FOnCreateURLRequest    write FOnCreateURLRequest;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ // *********************************************************
+ // ********************** ATTENTION ! **********************
+ // *********************************************************
+@@ -275,12 +270,4 @@ begin
+   CefPostTask(FThreadID, TempTask);
+ end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tcefurlrequestclientcomponent.lrs}
+-  RegisterComponents('Chromium', [TCEFUrlRequestClientComponent]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/ucefviewcomponent.pas b/src/ucefviewcomponent.pas
+index e5f1845..f294019 100644
+--- a/src/ucefviewcomponent.pas
++++ b/src/ucefviewcomponent.pas
+@@ -17,7 +17,6 @@ uses
+   {$ELSE}
+     Classes,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
+     {$ENDIF}
+   {$ENDIF}
+   uCEFTypes, uCEFInterfaces, uCEFViewsFrameworkEvents;
+diff --git a/src/ucefwincontrol.pas b/src/ucefwincontrol.pas
+index 1e98d7f..6f03f2b 100644
+--- a/src/ucefwincontrol.pas
++++ b/src/ucefwincontrol.pas
+@@ -18,10 +18,10 @@ uses
+   {$IFDEF DELPHI16_UP}
+     {$IFDEF MSWINDOWS}WinApi.Windows, {$ENDIF} System.Classes, Vcl.Controls, Vcl.Graphics;
+   {$ELSE}
+-    {$IFDEF MSWINDOWS}Windows,{$ENDIF} Classes, Forms, Controls, Graphics
++    {$IFDEF MSWINDOWS}Windows,{$ENDIF} Classes, Vcl.Forms, Vcl.Controls, Vcl.Graphics
+     {$IFDEF FPC}
+       {$IF DEFINED(LCLQT) OR DEFINED(LCLQT5) OR DEFINED(LCLQT6) OR DEFINED(LCLGTK3)}, ExtCtrls{$IFEND}
+-      , LCLProc, LCLType, LCLIntf, LResources, InterfaceBase {$IFDEF MACOSX}, CocoaAll{$ENDIF}
++      , uCEFTypes, uCEFArtiVcl {$IFDEF MACOSX}, CocoaAll{$ENDIF}
+     {$ENDIF}
+     ;
+   {$ENDIF}
+@@ -32,7 +32,7 @@ type
+   /// </summary>
+   TCEFWinControl = class({$IF DEFINED(LCLQT) OR DEFINED(LCLQT5) OR DEFINED(LCLQT6) OR DEFINED(LCLGTK3)}TCustomPanel{$ELSE}TWinControl{$IFEND})
+     protected
+-      function  GetChildWindowHandle : {$IFNDEF MSWINDOWS}{$IFDEF FPC}LclType.{$ENDIF}{$ENDIF}THandle; virtual;
++      function  GetChildWindowHandle : TCefWindowHandle; virtual;
+       procedure Resize; override;
+ 
+     public
+@@ -47,7 +47,7 @@ type
+       /// <summary>
+       /// Exposes the CreateHandle procedure to create the Handle at any time.
+       /// </summary>
+-      procedure   CreateHandle; override;
++      procedure   CreateHandle; // Changed for Arti Studio: not virtual. CreateWidget is.
+       /// <summary>
+       /// Invalidate the child windows created by the browser.
+       /// </summary>
+@@ -65,7 +65,7 @@ type
+       /// <summary>
+       /// Handle of the first child window created by the browser.
+       /// </summary>
+-      property  ChildWindowHandle : THandle  read GetChildWindowHandle;
++      property  ChildWindowHandle : TCefWindowHandle  read GetChildWindowHandle;
+ 
+     published
+       property  Align;
+@@ -78,16 +78,9 @@ type
+       property  Enabled;
+       property  ShowHint;
+       property  Hint;
+-      property  DragKind;
+-      property  DragCursor;
+-      property  DragMode;
+       property  OnResize;        
+       property  OnEnter;
+       property  OnExit;
+-      property  OnDragDrop;
+-      property  OnDragOver;
+-      property  OnStartDrag;
+-      property  OnEndDrag;
+       {$IFNDEF FPC}
+       property  OnCanResize;
+       {$ENDIF}
+@@ -95,7 +88,6 @@ type
+       property  Touch;
+       property  OnGesture;
+       {$ENDIF}
+-      property  DoubleBuffered;
+       {$IFDEF DELPHI12_UP}
+       property  ParentDoubleBuffered;
+       {$ENDIF}
+@@ -107,7 +99,7 @@ implementation
+ {$IFDEF LCLQT5}uses qtwidgets, qt5;{$ENDIF}
+ {$IFDEF LCLQT6}uses qtwidgets, qt6;{$ENDIF}
+ 
+-function TCEFWinControl.GetChildWindowHandle : {$IFNDEF MSWINDOWS}{$IFDEF FPC}LclType.{$ENDIF}{$ENDIF}THandle;
++function TCEFWinControl.GetChildWindowHandle : TCefWindowHandle;
+ begin
+   {$IFDEF MSWINDOWS}
+   if not(csDesigning in ComponentState) and HandleAllocated then
+@@ -119,7 +111,7 @@ end;
+ 
+ procedure TCEFWinControl.CreateHandle;
+ begin
+-  inherited CreateHandle;
++  HandleNeeded;
+ end;
+ 
+ {$IF DEFINED(LCLQT) OR DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+@@ -133,7 +125,7 @@ end;
+ procedure TCEFWinControl.InvalidateChildren;
+ begin
+   if HandleAllocated then
+-    RedrawWindow(Handle, nil, 0, RDW_INVALIDATE or RDW_ALLCHILDREN);
++    Invalidate; // Changed for Arti Studio
+ end;
+ 
+ procedure TCEFWinControl.UpdateSize;
+diff --git a/src/ucefwindowcomponent.pas b/src/ucefwindowcomponent.pas
+index 1b6e8f2..57d49ae 100644
+--- a/src/ucefwindowcomponent.pas
++++ b/src/ucefwindowcomponent.pas
+@@ -17,7 +17,6 @@ uses
+   {$ELSE}
+     Classes,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase,
+     {$ENDIF}
+   {$ENDIF}
+   uCEFTypes, {$IFDEF DELPHI16_UP}uCEFConstants,{$ENDIF} uCEFInterfaces, uCEFViewsFrameworkEvents, uCEFPanelComponent;
+@@ -541,10 +540,6 @@ type
+       property OnKeyboardEvent              : TOnKeyboardEvent                   read FOnKeyboardEvent              write FOnKeyboardEvent;
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ // *********************************************************
+ // ********************** ATTENTION ! **********************
+ // *********************************************************
+@@ -1064,12 +1059,4 @@ begin
+   if Initialized then FWindow.ThemeChanged;
+ end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tcefwindowcomponent.lrs}
+-  RegisterComponents('Chromium Views Framework', [TCEFWindowComponent]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/ucefwindowparent.pas b/src/ucefwindowparent.pas
+index 7a595d0..e161d60 100644
+--- a/src/ucefwindowparent.pas
++++ b/src/ucefwindowparent.pas
+@@ -15,9 +15,8 @@ uses
+   {$IFDEF DELPHI16_UP}
+     {$IFDEF MSWINDOWS}WinApi.Windows, WinApi.Messages,{$ENDIF} System.Classes, Vcl.Controls, Vcl.Graphics,
+   {$ELSE}
+-    {$IFDEF MSWINDOWS}Windows,{$ENDIF} Classes, Forms, Controls, Graphics,
++    {$IFDEF MSWINDOWS}Windows,{$ENDIF} Classes, Vcl.Forms, Vcl.Controls, Vcl.Graphics,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, {$IFDEF MSWINDOWS}LMessages,{$ENDIF} InterfaceBase,
+     {$ELSE}
+     Messages,
+     {$ENDIF}
+@@ -33,10 +32,6 @@ type
+       {$ENDIF}
+   end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ implementation
+ 
+ {$IFDEF MSWINDOWS}
+@@ -68,12 +63,4 @@ begin
+ end;
+ {$ENDIF}
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tcefwindowparent.lrs}
+-  RegisterComponents('Chromium', [TCEFWindowParent]);
+-end;
+-{$ENDIF}
+-
+ end.
+diff --git a/src/ucefworkscheduler.pas b/src/ucefworkscheduler.pas
+index 091cc9b..736d35a 100644
+--- a/src/ucefworkscheduler.pas
++++ b/src/ucefworkscheduler.pas
+@@ -17,7 +17,7 @@ uses
+   {$ELSE}
+     {$IFDEF MSWINDOWS}Windows,{$ENDIF} Classes,
+     {$IFDEF FPC}
+-    LCLProc, LCLType, LCLIntf, LResources, InterfaceBase, {$IFNDEF MSWINDOWS}forms,{$ENDIF}
++    uCEFArtiVcl, {$IFNDEF MSWINDOWS}Vcl.forms,{$ENDIF}
+     {$ELSE}
+     Messages,
+     {$ENDIF}
+@@ -136,10 +136,6 @@ type
+ var
+   GlobalCEFWorkScheduler : TCEFWorkScheduler = nil;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-{$ENDIF}
+-
+ procedure DestroyGlobalCEFWorkScheduler;
+ 
+ implementation
+@@ -414,12 +410,4 @@ begin
+   if (FThread <> nil) then FThread.NextPulse(aInterval);
+ end;
+ 
+-{$IFDEF FPC}
+-procedure Register;
+-begin
+-  {$I res/tcefworkscheduler.lrs}
+-  RegisterComponents('Chromium', [TCEFWorkScheduler]);
+-end;
+-{$ENDIF}
+-
+ end.

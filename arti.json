@@ -1,0 +1,11 @@
+{
+  "name": "saaksin/arti-cef",
+  "license": "LGPL-2.1-or-later OR MPL-1.1, and MPL-2.0",
+  "compiler": "3.2.4",
+  "units": [
+    "src"
+  ],
+  "packages": [
+    "packages/CEF4Delphi.dpk"
+  ]
+}

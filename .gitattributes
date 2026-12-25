@@ -1,0 +1,5 @@
+# As they come from CEF4Delphi
+src/** -text
+LICENSE.md -text
+scripts/arti.patch -text
+*.dcr binary

@@ -1,0 +1,267 @@
+{ Tests of what is different in the package for Arti Studio. They need neither a screen nor
+  Chromium. }
+program CefTests;
+
+{$APPTYPE CONSOLE}
+
+uses
+  SysUtils, Classes, Vcl.Controls, Vcl.Graphics, Vcl.Forms, uCEFTypes, uCEFArti, uCEFArtiVcl,
+  uCEFBrowserBitmap, uCEFBufferPanel, uCEFOAuth2Helper, uCEFChromium, uCEFLinkedWindowParent,
+  uCEFMiscFunctions, uCEFApplication;
+
+type
+  TListener = class
+    Heard: string;
+    Text: UnicodeString;
+    Canceled: Integer;
+    procedure First(Data: PtrInt);
+    procedure Second(Data: PtrInt);
+    procedure Notify(Sender: TObject);
+    procedure Commit(Sender: TObject; const AText: ustring; const Range: PCefRange;
+      Position: Integer);
+    procedure Compose(Sender: TObject; const AText: ustring;
+      const Underlines: TCefCompositionUnderlineDynArray; const Range, Selection: TCefRange);
+    procedure Cancel(Sender: TObject);
+  end;
+
+  { Queues a call in a thread that is not the main one }
+  TOther = class(TThread)
+    Listener: TListener;
+    procedure Execute; override;
+  end;
+
+  TPanelAccess = class(TBufferPanel);
+  THelperAccess = class(TCEFOAuth2Helper);
+
+var
+  Failed: Integer;
+
+procedure Check(const Name: string; Good: Boolean);
+begin
+  if Good then
+    WriteLn('ok   ', Name)
+  else
+  begin
+    WriteLn('FAIL ', Name);
+    Inc(Failed);
+  end;
+end;
+
+procedure TListener.First(Data: PtrInt);
+begin
+  Heard := Heard + Format('1:%d ', [Data]);
+end;
+
+procedure TListener.Second(Data: PtrInt);
+begin
+  Heard := Heard + Format('2:%d ', [Data]);
+  Application.QueueAsyncCall(First, Data + 1);
+end;
+
+procedure TListener.Notify(Sender: TObject);
+begin
+  Heard := Heard + 'n ';
+end;
+
+procedure TListener.Commit(Sender: TObject; const AText: ustring; const Range: PCefRange;
+  Position: Integer);
+begin
+  Text := Text + AText;
+end;
+
+procedure TListener.Compose(Sender: TObject; const AText: ustring;
+  const Underlines: TCefCompositionUnderlineDynArray; const Range, Selection: TCefRange);
+begin
+  Text := Text + '[' + AText + ']';
+  Check('underline', (Length(Underlines) = 1) and
+    (Integer(Underlines[0].range.to_) = Length(AText)));
+end;
+
+procedure TListener.Cancel(Sender: TObject);
+begin
+  Inc(Canceled);
+end;
+
+procedure TOther.Execute;
+begin
+  Application.QueueAsyncCall(Listener.First, 7);
+end;
+
+procedure TestCalls;
+var
+  Listener, Gone: TListener;
+  Other: TOther;
+begin
+  Listener := TListener.Create;
+  Gone := TListener.Create;
+  try
+    Application.QueueAsyncCall(Listener.First, 1);
+    Application.QueueAsyncCall(Gone.First, 2);
+    Application.QueueAsyncCall(Listener.Second, 3);
+    Check('calls wait', Listener.Heard = '');
+    Application.RemoveAsyncCalls(Gone);
+    while CheckSynchronize do ;
+    Check('calls come in turn: ' + Listener.Heard, Listener.Heard = '1:1 2:3 1:4 ');
+    Check('forgotten calls do not come', Gone.Heard = '');
+    Listener.Heard := '';
+    Other := TOther.Create(True);
+    Other.Listener := Listener;
+    Other.Start;
+    Other.WaitFor;
+    Other.Free;
+    while CheckSynchronize do ;
+    Check('a call from another thread', Listener.Heard = '1:7 ');
+  finally
+    Gone.Free;
+    Listener.Free;
+  end;
+end;
+
+procedure TestMethodList;
+var
+  List: TCefMethodList;
+  Listener: TListener;
+  Event: TNotifyEvent;
+begin
+  List := TCefMethodList.Create;
+  Listener := TListener.Create;
+  try
+    Event := Listener.Notify;
+    List.Add(TMethod(Event));
+    List.Add(TMethod(Event));
+    List.CallNotifyEvents(nil);
+    Check('one call for one listener', Listener.Heard = 'n ');
+    List.Remove(TMethod(Event));
+    List.CallNotifyEvents(nil);
+    Check('none after it has gone', Listener.Heard = 'n ');
+  finally
+    Listener.Free;
+    List.Free;
+  end;
+end;
+
+procedure TestBitmap;
+var
+  Bitmap: TCEFBrowserBitmap;
+begin
+  Bitmap := TCEFBrowserBitmap.Create;
+  try
+    Bitmap.PixelFormat := pf32bit;
+    Check('new size', Bitmap.UpdateDimensions(5, 3));
+    Check('same size', not Bitmap.UpdateDimensions(5, 3));
+    Check('line', Bitmap.ScanlineSize = 20);
+    Check('lines follow each other from the top', (Bitmap.BufferBits = Bitmap.ScanLine[0]) and
+      (PByte(Bitmap.ScanLine[1]) - PByte(Bitmap.ScanLine[0]) = 20));
+  finally
+    Bitmap.Free;
+  end;
+end;
+
+procedure TestPanel;
+var
+  Form: TForm;
+  Panel: TBufferPanel;
+  Listener: TListener;
+  Pixel: PCardinal;
+  R: TRect;
+begin
+  // The panel asks it for the scale. It is not started, so it loads nothing.
+  GlobalCEFApp := TCefApplication.Create;
+  Form := TForm.CreateNew(nil);
+  Listener := TListener.Create;
+  try
+    Panel := TBufferPanel.Create(Form);
+    Panel.Parent := Form;
+    Panel.SetBounds(0, 0, 40, 30);
+    Check('buffer', Panel.UpdateBufferDimensions(40, 30) and (Panel.BufferWidth = 40));
+    Check('buffer as large as the panel', Panel.BufferIsResized);
+    Pixel := Panel.BufferBits;
+    Pixel^ := $FF102030;
+    Check('order of the colors', Panel.Buffer.Canvas.Pixels[0, 0] = $302010);
+    Panel.BufferScale := 2;
+    Check('too small for a sharp screen', not Panel.BufferIsResized);
+    Panel.UpdateBufferDimensions(80, 60);
+    Check('large enough', Panel.BufferIsResized);
+
+    Check('no text', not TPanelAccess(Panel).TextInputRect(R));
+    Panel.OnIMECommitText := Listener.Commit;
+    Panel.OnIMESetComposition := Listener.Compose;
+    Panel.OnIMECancelComposition := Listener.Cancel;
+    Check('text', TPanelAccess(Panel).TextInputRect(R));
+    TPanelAccess(Panel).TextComposition('하');
+    TPanelAccess(Panel).TextComposition('한');
+    TPanelAccess(Panel).TextInput('한');
+    TPanelAccess(Panel).TextComposition('');
+    Check('Korean', Listener.Text = UTF8Decode('[하][한]한'));
+    Check('nothing to cancel', Listener.Canceled = 0);
+    TPanelAccess(Panel).TextComposition('ㄱ');
+    TPanelAccess(Panel).TextComposition('');
+    Check('canceled', Listener.Canceled = 1);
+  finally
+    Form.Free;
+    Listener.Free;
+    FreeAndNil(GlobalCEFApp);
+  end;
+end;
+
+{ Without Chromium nothing may happen, and nothing may break. }
+procedure TestWithoutChromium;
+var
+  Form: TForm;
+  Browser: TChromium;
+  Host: TCEFLinkedWindowParent;
+begin
+  Form := TForm.CreateNew(nil);
+  try
+    Browser := TChromium.Create(Form);
+    Host := TCEFLinkedWindowParent.Create(Form);
+    Host.Parent := Form;
+    Host.Chromium := Browser;
+    Host.Align := alClient;
+    Host.Hint := 'mine';
+    Host.ShowHint := True;
+    Check('no window without a screen', Host.Handle = 0);
+    Check('the hint is still there', Host.Hint = 'mine');
+    Check('no browser', not Browser.Initialized);
+    Browser.Free;
+    Check('the browser is forgotten', Host.Chromium = nil);
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure TestHash;
+var
+  Helper: TCEFOAuth2Helper;
+  Hash: TCefCustomByteArray;
+  Hex: string;
+  B: Byte;
+begin
+  Helper := TCEFOAuth2Helper.Create;
+  try
+    Hash := THelperAccess(Helper).CalculateSHA256Hash('abc');
+    Hex := '';
+    for B in Hash do
+      Hex := Hex + LowerCase(IntToHex(B, 2));
+    Check('SHA-256',
+      Hex = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  finally
+    Helper.Free;
+  end;
+end;
+
+begin
+  Application.Initialize;
+  TestCalls;
+  TestMethodList;
+  TestBitmap;
+  TestPanel;
+  TestWithoutChromium;
+  TestHash;
+  if Failed > 0 then
+  begin
+    WriteLn(Failed, ' failed');
+    Halt(1);
+  end;
+  WriteLn('All tests passed');
+end.
