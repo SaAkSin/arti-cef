@@ -1,7 +1,7 @@
 #!/bin/sh
 # Replaces src with a version of CEF4Delphi.
 # Usage: scripts/update.sh <commit or tag of CEF4Delphi>
-# Then look at the changes with git diff, set VERSION in scripts/cef.sh to CEF_VERSION of
+# Then look at the changes with git diff, set VERSION in scripts/cef.sh to the version of
 # src/uCEFVersion.inc, run tests/run.sh, and compare packages/CEF4Delphi.dpk with the units. When
 # arti.patch no longer fits, look at each change again.
 # After a change in src: scripts/update.sh --patch <commit> writes arti.patch anew.

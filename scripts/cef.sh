@@ -15,7 +15,8 @@ if [ $# -ne 1 ] || [ ! -d "$1" ]; then
 fi
 TARGET=$(cd "$1" && pwd)
 cd "$(dirname "$0")/.."
-# The version that the units were made for: CEF_VERSION in src/uCEFVersion.inc
+# The version that the units were made for. src/uCEFVersion.inc has its numbers, and
+# https://cef-builds.spotifycdn.com/index.html the whole name.
 VERSION='158.0.7+g8900448+chromium-158.0.8127.108'
 case $(uname -s)-$(uname -m) in
   Darwin-arm64) PLATFORM=macosarm64 ;;

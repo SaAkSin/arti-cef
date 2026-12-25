@@ -1,0 +1,136 @@
+# CEF4Delphi
+> 아띠 스튜디오 패키지로 만든 CEF4Delphi. 폼 안에 크로미엄 브라우저를 놓습니다
+
+웹 페이지를 보여 주는 창, 자바스크립트와 주고받기, 화면 밖 그리기(OSR)까지 CEF4Delphi의 컴포넌트를 그대로 씁니다. macOS와 리눅스(X11)에서 동작합니다.
+
+소스는 [CEF4Delphi](https://github.com/salvadordf/CEF4Delphi)의 [3570838](https://github.com/salvadordf/CEF4Delphi/commit/35708383541f369f3a5b19d9e513a109b567a8da)에서 가져왔고, 바꾼 것은 [원본과 다른 점](#원본과-다른-점)에 있습니다. 원본 프로젝트가 만든 공식 패키지는 아닙니다. 자세한 사용법은 [CEF4Delphi 문서](https://www.briskbard.com/index.php?pageid=cef)에 있습니다.
+
+## 설치
+
+아띠 스튜디오에서 프로젝트를 열고 **Project > Manage Packages...**에서 `saaksin/arti-cef`를 찾아 설치합니다. 터미널에서는 이렇게 합니다.
+
+```sh
+arti add saaksin/arti-cef
+```
+
+폼에 놓고 쓰려면 **Component > Install Packages**의 **Add from GitHub...**에서 `saaksin/arti-cef`를 더합니다. 팔레트에 **Chromium** 쪽과 **Chromium Views Framework** 쪽이 생깁니다.
+
+### 크로미엄 넣기
+
+브라우저의 본체인 CEF 158은 패키지에 들어 있지 않습니다. 프로그램을 한 번 빌드한 뒤 이 패키지의 폴더에서 스크립트를 실행하면, 받아서 프로그램에 넣어 줍니다. 그다음부터는 프로그램을 다시 빌드해도 그대로 있습니다.
+
+```sh
+scripts/cef.sh ~/work/build/Browser.app   # macOS: 앱
+scripts/cef.sh ~/work/build               # 리눅스: 실행 파일이 있는 폴더
+```
+
+내려받는 파일은 수백 MB이고 `build/cef`에 남겨 둡니다. 스크립트는 크로미엄이 자기 일을 나눠 맡기는 보조 프로그램(`helper/CefHelper.dpr`)도 함께 만들어 넣습니다. 보조 프로그램이 없으면 페이지가 나오지 않습니다. macOS에서는 배포할 때 `SIGN_IDENTITY`에 서명 인증서를 적습니다. 적지 않으면 이 컴퓨터에서만 쓸 수 있는 서명을 합니다.
+
+배포하는 프로그램에는 스크립트가 넣은 `LICENSE-CEF.txt`와 `CREDITS-CEF.html`을 남겨 두세요.
+
+## 사용 예
+
+크로미엄은 폼보다 먼저 시작하고, 폼이 모두 사라진 다음에 끝내야 합니다. [CefStart.pas](examples/browser/CefStart.pas)가 그 일을 하니 프로젝트에 복사해서 씁니다.
+
+```pascal
+program Browser;
+
+uses
+  Vcl.Forms, CefStart, MainUnit {MainForm};
+
+begin
+  if StartCef then
+  begin
+    Application.Initialize;
+    Application.CreateForm(TMainForm, MainForm);
+    Application.Run;
+  end;
+  StopCef;
+end.
+```
+
+폼에는 **Chromium** 쪽의 `TBrowserWindow`를 놓습니다. 크로미엄이 다 닫힌 다음에 폼을 닫습니다.
+
+```pascal
+procedure TMainForm.FormCreate(Sender: TObject);
+begin
+  Web.LoadURL('https://www.freepascal.org/');
+end;
+
+procedure TMainForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
+begin
+  CanClose := Web.IsClosed;
+  if not CanClose then
+    Web.CloseBrowser(True);
+end;
+
+procedure TMainForm.WebBrowserClosed(Sender: TObject);
+begin
+  Close;
+end;
+```
+
+`Web.Chromium`에 원본의 `TChromium`이 있어 이벤트와 `ExecuteJavaScript` 등을 모두 쓸 수 있습니다. 주소 칸과 단추까지 있는 예제가 [examples/browser](examples/browser)에 있습니다. 아띠 스튜디오의 소스가 있으면 이렇게 한 번에 빌드합니다.
+
+```sh
+ARTI_STUDIO=~/arti-studio scripts/build.sh examples/browser/Browser.dpr
+```
+
+### 어느 컴포넌트를 쓸까
+
+| 컴포넌트 | 쓰는 곳 |
+| --- | --- |
+| `TBrowserWindow` | 대부분의 경우. 놓기만 하면 브라우저를 만들고 닫습니다. |
+| `TOsrBrowserWindow` | 페이지 위에 다른 컨트롤을 겹치거나 그림으로 받을 때. `StartCef(True)`로 시작합니다. |
+| `TChromium`과 `TCEFLinkedWindowParent` | 브라우저를 만들고 닫는 때를 직접 정할 때 |
+
+### 알아 둘 것
+
+- 실행 중인 프로그램이 쓰는 폴더(`RootCache`)는 다른 프로그램과 함께 쓸 수 없습니다. `CefStart.pas`는 프로그램마다 다른 폴더를 씁니다.
+- 자기만의 스킴이나 렌더러 쪽 이벤트를 쓰려면 보조 프로그램에도 같은 설정이 있어야 합니다. `helper/CefHelper.dpr`을 복사해 고치고, `CEF_HELPER`에 그 실행 파일을 적어 `scripts/cef.sh`를 실행합니다.
+- 리눅스에서는 X11이 필요합니다. 웨이랜드에서는 XWayland로 동작합니다.
+- 리눅스의 `CefStart.pas`는 크로미엄의 샌드박스를 켜지 않습니다. 믿을 수 없는 페이지를 열 프로그램이라면 [CEF 문서](https://bitbucket.org/chromiumembedded/cef/wiki/GeneralUsage.md)를 보고 켜세요.
+- macOS의 `CefStart.pas`는 키체인 암호를 묻지 않도록 쿠키를 암호화하지 않습니다(`UseMockKeyChain`).
+
+## 원본과 다른 점
+
+- 파일 이름을 소문자로 바꿨습니다.
+- 핸들, 비동기 호출, 마우스 커서처럼 아띠 스튜디오의 VCL에 없는 것은 새 유닛 `uCEFArti`, `uCEFArtiVcl`, `uCEFArtiX11`이 채웁니다. 원본의 유닛은 이것들을 쓰도록 고쳤습니다.
+- `TBufferPanel`과 `TOsrBrowserWindow`: 한글 같은 조합 입력을 macOS와 리눅스에서도 받고, 레티나 화면에서 선명하게 그립니다.
+- 리눅스: GTK와 크로미엄이 키보드와 이벤트를 나눠 쓰게 했습니다. 페이지와 다른 칸 사이를 오가도 글자가 맞는 곳에 들어갑니다. 보조 프로그램이 따로 필요합니다.
+- macOS: 크로미엄이 응용 프로그램 객체에 바라는 것은 클래스를 바꾸지 않고 메서드를 더해서 맞춥니다.
+- `TCEFOAuth2Helper`: SHA-256을 Free Pascal에 들어 있는 유닛으로 계산합니다. 원본은 DCPcrypt가 필요합니다.
+- `design/cefartireg.pas`: 원본의 유닛마다 있던 `Register` 대신, 아띠 스튜디오의 팔레트에 컴포넌트를 등록합니다.
+
+원본 유닛에서 바꾼 것은 모두 `scripts/arti.patch`에 있습니다. 다음은 뺐습니다.
+
+- FireMonkey용 유닛(`uCEFFMX...`)
+- 윈도우의 끌어다 놓기와 입력기, Lazarus의 위젯 세트에서만 쓰는 유닛
+
+## 버전
+
+버전은 CEF의 버전을 따릅니다. 원본의 새 버전을 가져올 때는 이렇게 하고, `scripts/cef.sh`의 `VERSION`도 `src/uCEFVersion.inc`에 맞춥니다.
+
+```sh
+scripts/update.sh <CEF4Delphi의 커밋이나 태그>
+git diff
+tests/run.sh
+tests/run-browser.sh
+```
+
+`src`의 원본 유닛을 고친 뒤에는 `scripts/update.sh --patch <커밋>`으로 패치를 다시 만듭니다.
+
+## 시험
+
+Free Pascal 3.2.4와 아띠 스튜디오의 소스가 필요합니다. `ARTI_STUDIO`에 소스 폴더를 적습니다.
+
+```sh
+tests/run.sh           # 모든 유닛의 컴파일, 팔레트 등록, 화면이 필요 없는 시험
+tests/run-browser.sh   # 크로미엄으로 페이지를 열고, 누르고, 쓰고, 닫는 시험
+```
+
+## 라이선스
+
+원본과 같습니다. 원본의 조건 전문은 [LICENSE.md](LICENSE.md)에 있습니다. 이 저장소에서 더한 파일도 같은 라이선스입니다.
+
+CEF4Delphi의 저작권은 Salvador Diaz Fau에게 있고, 그 바탕인 DCEF3와 fpCEF3의 저작권은 각 저자에게 있습니다. CEF와 크로미엄에는 각각의 라이선스가 있으며 `scripts/cef.sh`가 프로그램에 함께 넣습니다.
