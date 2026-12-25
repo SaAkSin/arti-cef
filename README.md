@@ -86,6 +86,7 @@ ARTI_STUDIO=~/arti-studio scripts/build.sh examples/browser/Browser.dpr
 
 ### 알아 둘 것
 
+- 크로미엄의 이벤트 안에서 `ShowModal`이나 메시지 창을 바로 열지 마세요. 그 창이 닫힐 때까지 모든 페이지가 멈춥니다. `uCEFArtiVcl`의 `Application.QueueAsyncCall`로 이벤트가 끝난 뒤에 엽니다.
 - 실행 중인 프로그램이 쓰는 폴더(`RootCache`)는 다른 프로그램과 함께 쓸 수 없습니다. `CefStart.pas`는 프로그램마다 다른 폴더를 씁니다.
 - 자기만의 스킴이나 렌더러 쪽 이벤트를 쓰려면 보조 프로그램에도 같은 설정이 있어야 합니다. `helper/CefHelper.dpr`을 복사해 고치고, `CEF_HELPER`에 그 실행 파일을 적어 `scripts/cef.sh`를 실행합니다.
 - 리눅스에서는 X11이 필요합니다. 웨이랜드에서는 XWayland로 동작합니다.
