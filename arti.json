@@ -1,7 +1,12 @@
 {
   "name": "saaksin/arti-cef",
   "license": "LGPL-2.1-or-later OR MPL-1.1, and MPL-2.0",
+  "platforms": ["macos", "linux64"],
   "compiler": "3.2.4",
+  "external": [
+    "크로미엄 파일(scripts/cef.sh로 프로그램 옆에 내려받습니다)",
+    "리눅스에서는 X11(웨이랜드에서는 XWayland)"
+  ],
   "units": [
     "src"
   ],
