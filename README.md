@@ -76,6 +76,21 @@ end;
 ARTI_STUDIO=~/arti-studio scripts/build.sh examples/browser/Browser.dpr
 ```
 
+### 탭별 로그인 분리
+
+`TBrowserWindow.RequestContext`의 기본값은 `nil`입니다. 이때는 공용 저장소를 사용합니다. 작업마다 쿠키와 사이트 저장소를 분리하려면 CEF 초기화가 끝난 뒤 `uCEFRequestContext`에서 새 컨텍스트를 만들어 `Parent`보다 먼저 지정합니다. 초기화 시점은 `GlobalCEFApp.AddContextInitializedHandler`로 받을 수 있습니다.
+
+```pascal
+Context := TCefRequestContextRef.New('', '', '', False, False);
+if Context = nil then
+  raise Exception.Create('작업용 저장소를 만들 수 없습니다');
+Web := TBrowserWindow.Create(Self);
+Web.RequestContext := Context;
+Web.Parent := Self;
+```
+
+첫 인수를 비우면 이 컨텍스트의 사이트 데이터는 메모리에 보관됩니다. 같은 작업의 여러 탭은 같은 `ICefRequestContext`를 지정해 로그인 상태를 공유할 수 있습니다. 생성 중이거나 열린 탭의 컨텍스트는 바꿀 수 없습니다. 작업을 끝낼 때 탭을 닫고 작업에 보관한 컨텍스트 참조도 해제하세요. 생성이 시작되기 전에는 `IsClosed`가 참이며 `CloseBrowser(True)`로 예약을 취소해도 `OnBrowserClosed`가 발생하지 않습니다.
+
 ### 어느 컴포넌트를 쓸까
 
 | 컴포넌트 | 쓰는 곳 |

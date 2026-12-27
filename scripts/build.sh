@@ -25,8 +25,10 @@ else
 fi
 rm -rf "$UNITS"
 mkdir -p "$UNITS" "$FOLDER"
-PACKAGE_PATHS="-Fusrc -Fisrc -Fu$ARTI_STUDIO/src/vcl -Fu$ARTI_STUDIO/src/vcl/lnet
-  -Fi$ARTI_STUDIO/src/vcl/lnet $UNIT_PATHS"
+LNET=$ARTI_STUDIO/src/lnet/src
+[ -d "$LNET" ] || LNET=$ARTI_STUDIO/src/vcl/lnet
+PACKAGE_PATHS="-Fusrc -Fisrc -Fu$ARTI_STUDIO/src/vcl -Fu$LNET
+  -Fi$LNET $UNIT_PATHS"
 . scripts/fpc.sh
 compile -v0e -gl "-Fu$(dirname "$PROGRAM")" "-FU$UNITS" "-o$FOLDER/$NAME" "$PROGRAM"
 if [ "$(uname -s)" = Darwin ]; then

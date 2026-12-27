@@ -183,6 +183,7 @@ type
   TBrowserWindow = class(TCEFLinkedWinControlBase)
     private
       FChromiumWrapper  : TChromiumWrapper;
+      FRequestContext   : ICefRequestContext;
 
       FOnBrowserClosed  : TNotifyEvent;
       FOnBrowserCreated : TNotifyEvent;
@@ -190,6 +191,8 @@ type
 
       procedure   DoCreateBrowser(Sender: TObject);
       procedure   DoCreateBrowserAfterContext(Sender: TObject);
+      procedure   CancelPendingCreate;
+      procedure   SetRequestContext(const AValue: ICefRequestContext);
       function    GetEmbeddedChromium: TEmbeddedChromium;
     protected
       function    GetChromium: TChromium; override;
@@ -211,6 +214,10 @@ type
       procedure   WaitForBrowserClosed;
       function    IsClosed: boolean;
       procedure   LoadURL(aURL: ustring);
+
+      // Set before creation. nil uses the global context. Windows with the
+      // same context share storage even if their CEF handlers differ.
+      property    RequestContext: ICefRequestContext read FRequestContext write SetRequestContext;
 
     published
       property    Chromium: TEmbeddedChromium read GetEmbeddedChromium;
@@ -323,7 +330,9 @@ begin
   FState := csCreatingBrowser;
   Result := inherited CreateBrowser(aBrowserParent, aWindowName, aContext,
     aExtraInfo);
-  if Initialized then
+  if not Result then
+    FState := csNoBrowser
+  else if Initialized then
     DoCreated(0);
 end;
 
@@ -466,7 +475,7 @@ begin
   if FChromium.HasBrowser then
     exit(False);
 
-  Result := FChromium.CreateBrowser(FBrowserWindow, '');
+  Result := FChromium.CreateBrowser(FBrowserWindow, '', FBrowserWindow.RequestContext);
 end;
 
 procedure TChromiumWrapper.LoadURL(aURL: ustring);
@@ -510,6 +519,20 @@ begin
 end;
 
 { TBrowserWindow }
+
+procedure TBrowserWindow.SetRequestContext(const AValue: ICefRequestContext);
+begin
+  if not IsClosed then
+    raise EInvalidOperation.Create('Set RequestContext before creating the browser');
+  FRequestContext := AValue;
+end;
+
+procedure TBrowserWindow.CancelPendingCreate;
+begin
+  if GlobalCEFApp <> nil then
+    GlobalCEFApp.RemoveContextInitializedHandler(@DoCreateBrowserAfterContext);
+  FreeAndNil(FTimer);
+end;
 
 procedure TBrowserWindow.DoCreateBrowser(Sender: TObject);
 begin
@@ -578,8 +601,7 @@ end;
 
 procedure TBrowserWindow.DestroyWidget;
 begin
-  if FTimer <> nil then
-    FreeAndNil(FTimer);
+  CancelPendingCreate;
 
   if (GlobalCEFApp = nil) or
      (not FChromiumWrapper.Chromium.HasBrowser) or
@@ -658,6 +680,8 @@ end;
 
 procedure TBrowserWindow.CloseBrowser(aForceClose: boolean);
 begin
+  if IsClosed then
+    CancelPendingCreate;
   FChromiumWrapper.CloseBrowser(aForceClose);
 end;
 
