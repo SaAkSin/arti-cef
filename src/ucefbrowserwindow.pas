@@ -569,7 +569,12 @@ procedure TBrowserWindow.DoCreateBrowserAfterContext(Sender: TObject);
 begin
   {$IFnDEF WINDOWS}
   FTimer := TTimer.Create(Self);
+  {$IFDEF MACOSX}
+  // Let Cocoa finish creating the host widget before embedding Chromium.
+  FTimer.Interval := 1;
+  {$ELSE}
   FTimer.Interval := 20;
+  {$ENDIF}
   FTimer.OnTimer := @DoCreateBrowser;
   FTimer.Enabled := True;
   {$ELSE}

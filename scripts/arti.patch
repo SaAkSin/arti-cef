@@ -236,7 +236,7 @@ index 59d6758..dfe3318 100644
 -
  end.
 diff --git a/src/ucefbrowserwindow.pas b/src/ucefbrowserwindow.pas
-index 4f4c10b..d01e01d 100644
+index 4f4c10b..3696d9f 100644
 --- a/src/ucefbrowserwindow.pas
 +++ b/src/ucefbrowserwindow.pas
 @@ -7,11 +7,11 @@ interface
@@ -349,7 +349,20 @@ index 4f4c10b..d01e01d 100644
  procedure TBrowserWindow.DoCreateBrowser(Sender: TObject);
  begin
    if FTimer <> nil then
-@@ -567,9 +587,9 @@ begin
+@@ -549,7 +569,12 @@ procedure TBrowserWindow.DoCreateBrowserAfterContext(Sender: TObject);
+ begin
+   {$IFnDEF WINDOWS}
+   FTimer := TTimer.Create(Self);
++  {$IFDEF MACOSX}
++  // Let Cocoa finish creating the host widget before embedding Chromium.
++  FTimer.Interval := 1;
++  {$ELSE}
+   FTimer.Interval := 20;
++  {$ENDIF}
+   FTimer.OnTimer := @DoCreateBrowser;
+   FTimer.Enabled := True;
+   {$ELSE}
+@@ -567,9 +592,9 @@ begin
    Result := FChromiumWrapper.FChromium;
  end;
  
@@ -361,7 +374,7 @@ index 4f4c10b..d01e01d 100644
    if not (csDesigning in ComponentState) then begin
      (* On Windows we can create the browser immediately.
         But at least on Linux, we need to wait
-@@ -579,31 +599,30 @@ begin
+@@ -579,31 +604,30 @@ begin
    end;
  end;
  
@@ -400,7 +413,7 @@ index 4f4c10b..d01e01d 100644
  
    if not (csDesigning in ComponentState) and HandleAllocated then
      Chromium.NotifyMoveOrResizeStarted;
-@@ -626,7 +645,7 @@ procedure TBrowserWindow.DoOnCreated;
+@@ -626,7 +650,7 @@ procedure TBrowserWindow.DoOnCreated;
  begin
    {$IFDEF FPC}{$IFDEF LINUX}
    Chromium.UpdateXWindowVisibility(Visible);
@@ -409,7 +422,7 @@ index 4f4c10b..d01e01d 100644
    {$ENDIF}{$ENDIF}
    if Assigned(FOnBrowserCreated) then
      FOnBrowserCreated(Self);
-@@ -642,14 +661,13 @@ end;
+@@ -642,14 +666,13 @@ end;
  
  procedure TBrowserWindow.DoOnFocus(Data: PtrInt);
  begin
@@ -425,7 +438,7 @@ index 4f4c10b..d01e01d 100644
  end;
  
  destructor TBrowserWindow.Destroy;
-@@ -662,6 +680,8 @@ end;
+@@ -662,6 +685,8 @@ end;
  
  procedure TBrowserWindow.CloseBrowser(aForceClose: boolean);
  begin
@@ -434,7 +447,7 @@ index 4f4c10b..d01e01d 100644
    FChromiumWrapper.CloseBrowser(aForceClose);
  end;
  
-@@ -680,16 +700,5 @@ begin
+@@ -680,16 +705,5 @@ begin
    FChromiumWrapper.LoadURL(aURL);
  end;
  
