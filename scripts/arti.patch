@@ -236,7 +236,7 @@ index 59d6758..dfe3318 100644
 -
  end.
 diff --git a/src/ucefbrowserwindow.pas b/src/ucefbrowserwindow.pas
-index 4f4c10b..3696d9f 100644
+index 4f4c10b..1cae23d 100644
 --- a/src/ucefbrowserwindow.pas
 +++ b/src/ucefbrowserwindow.pas
 @@ -7,11 +7,11 @@ interface
@@ -279,12 +279,14 @@ index 4f4c10b..3696d9f 100644
  
        procedure   DoEnter; override;
        procedure   DoExit; override;
-@@ -204,13 +209,16 @@ type
+@@ -204,13 +209,18 @@ type
      public
        constructor Create(AOwner: TComponent); override;
        destructor  Destroy; override;
 -      procedure   CreateHandle; override;
  
++      // Optional, on the UI thread after the host widget is ready.
++      procedure   StartPendingBrowser;
        procedure   CloseBrowser(aForceClose: boolean);
        procedure   WaitForBrowserClosed;
        function    IsClosed: boolean;
@@ -297,7 +299,7 @@ index 4f4c10b..3696d9f 100644
      published
        property    Chromium: TEmbeddedChromium read GetEmbeddedChromium;
  
-@@ -221,10 +229,6 @@ type
+@@ -221,10 +231,6 @@ type
        property    OnBrowserClosed  : TNotifyEvent read FOnBrowserClosed write FOnBrowserClosed;
    end;
  
@@ -308,7 +310,7 @@ index 4f4c10b..3696d9f 100644
  implementation
  
  { TEmbeddedChromium }
-@@ -326,7 +330,9 @@ begin
+@@ -326,7 +332,9 @@ begin
    FState := csCreatingBrowser;
    Result := inherited CreateBrowser(aBrowserParent, aWindowName, aContext,
      aExtraInfo);
@@ -319,7 +321,7 @@ index 4f4c10b..3696d9f 100644
      DoCreated(0);
  end;
  
-@@ -469,7 +475,7 @@ begin
+@@ -469,7 +477,7 @@ begin
    if FChromium.HasBrowser then
      exit(False);
  
@@ -328,7 +330,7 @@ index 4f4c10b..3696d9f 100644
  end;
  
  procedure TChromiumWrapper.LoadURL(aURL: ustring);
-@@ -514,6 +520,20 @@ end;
+@@ -514,6 +522,28 @@ end;
  
  { TBrowserWindow }
  
@@ -346,10 +348,18 @@ index 4f4c10b..3696d9f 100644
 +  FreeAndNil(FTimer);
 +end;
 +
++procedure TBrowserWindow.StartPendingBrowser;
++begin
++  if (GlobalCEFApp <> nil) and GlobalCEFApp.GlobalContextInitialized and
++     HandleAllocated and (FTimer <> nil) and FTimer.Enabled and
++     (FChromiumWrapper <> nil) and not FChromiumWrapper.Chromium.HasBrowser then
++    DoCreateBrowser(nil);
++end;
++
  procedure TBrowserWindow.DoCreateBrowser(Sender: TObject);
  begin
    if FTimer <> nil then
-@@ -549,7 +569,12 @@ procedure TBrowserWindow.DoCreateBrowserAfterContext(Sender: TObject);
+@@ -549,7 +579,12 @@ procedure TBrowserWindow.DoCreateBrowserAfterContext(Sender: TObject);
  begin
    {$IFnDEF WINDOWS}
    FTimer := TTimer.Create(Self);
@@ -362,7 +372,7 @@ index 4f4c10b..3696d9f 100644
    FTimer.OnTimer := @DoCreateBrowser;
    FTimer.Enabled := True;
    {$ELSE}
-@@ -567,9 +592,9 @@ begin
+@@ -567,9 +602,9 @@ begin
    Result := FChromiumWrapper.FChromium;
  end;
  
@@ -374,7 +384,7 @@ index 4f4c10b..3696d9f 100644
    if not (csDesigning in ComponentState) then begin
      (* On Windows we can create the browser immediately.
         But at least on Linux, we need to wait
-@@ -579,31 +604,30 @@ begin
+@@ -579,31 +614,30 @@ begin
    end;
  end;
  
@@ -413,7 +423,7 @@ index 4f4c10b..3696d9f 100644
  
    if not (csDesigning in ComponentState) and HandleAllocated then
      Chromium.NotifyMoveOrResizeStarted;
-@@ -626,7 +650,7 @@ procedure TBrowserWindow.DoOnCreated;
+@@ -626,7 +660,7 @@ procedure TBrowserWindow.DoOnCreated;
  begin
    {$IFDEF FPC}{$IFDEF LINUX}
    Chromium.UpdateXWindowVisibility(Visible);
@@ -422,7 +432,7 @@ index 4f4c10b..3696d9f 100644
    {$ENDIF}{$ENDIF}
    if Assigned(FOnBrowserCreated) then
      FOnBrowserCreated(Self);
-@@ -642,14 +666,13 @@ end;
+@@ -642,14 +676,13 @@ end;
  
  procedure TBrowserWindow.DoOnFocus(Data: PtrInt);
  begin
@@ -438,7 +448,7 @@ index 4f4c10b..3696d9f 100644
  end;
  
  destructor TBrowserWindow.Destroy;
-@@ -662,6 +685,8 @@ end;
+@@ -662,6 +695,8 @@ end;
  
  procedure TBrowserWindow.CloseBrowser(aForceClose: boolean);
  begin
@@ -447,7 +457,7 @@ index 4f4c10b..3696d9f 100644
    FChromiumWrapper.CloseBrowser(aForceClose);
  end;
  
-@@ -680,16 +705,5 @@ begin
+@@ -680,16 +715,5 @@ begin
    FChromiumWrapper.LoadURL(aURL);
  end;
  

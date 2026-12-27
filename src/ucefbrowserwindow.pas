@@ -210,6 +210,8 @@ type
       constructor Create(AOwner: TComponent); override;
       destructor  Destroy; override;
 
+      // Optional, on the UI thread after the host widget is ready.
+      procedure   StartPendingBrowser;
       procedure   CloseBrowser(aForceClose: boolean);
       procedure   WaitForBrowserClosed;
       function    IsClosed: boolean;
@@ -532,6 +534,14 @@ begin
   if GlobalCEFApp <> nil then
     GlobalCEFApp.RemoveContextInitializedHandler(@DoCreateBrowserAfterContext);
   FreeAndNil(FTimer);
+end;
+
+procedure TBrowserWindow.StartPendingBrowser;
+begin
+  if (GlobalCEFApp <> nil) and GlobalCEFApp.GlobalContextInitialized and
+     HandleAllocated and (FTimer <> nil) and FTimer.Enabled and
+     (FChromiumWrapper <> nil) and not FChromiumWrapper.Chromium.HasBrowser then
+    DoCreateBrowser(nil);
 end;
 
 procedure TBrowserWindow.DoCreateBrowser(Sender: TObject);
