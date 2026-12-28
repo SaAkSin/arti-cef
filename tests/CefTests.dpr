@@ -7,7 +7,7 @@ program CefTests;
 uses
   SysUtils, Classes, Vcl.Controls, Vcl.Graphics, Vcl.Forms, uCEFTypes, uCEFArti, uCEFArtiVcl,
   uCEFBrowserBitmap, uCEFBufferPanel, uCEFOAuth2Helper, uCEFChromium, uCEFLinkedWindowParent,
-  uCEFMiscFunctions, uCEFApplication;
+  uCEFMiscFunctions, uCEFApplication, uCEFBrowserWindow, uCEFRequestContext, uCEFInterfaces;
 
 type
   TListener = class
@@ -230,6 +230,36 @@ begin
   end;
 end;
 
+procedure TestWindowContexts;
+var
+  First, Second: TBrowserWindow;
+  Storage: TCefRequestContext;
+  Context: ICefRequestContext;
+begin
+  { Only reference ownership is tested here. BrowserTests checks actual storage. }
+  FillChar(Storage, SizeOf(Storage), 0);
+  Context := TCefRequestContextRef.Create(@Storage);
+  First := TBrowserWindow.Create(nil);
+  Second := TBrowserWindow.Create(nil);
+  try
+    Check('default context', (First.RequestContext = nil) and (Second.RequestContext = nil));
+    First.RequestContext := Context;
+    Check('context is per window', (First.RequestContext = Context) and (Second.RequestContext = nil));
+    Second.RequestContext := Context;
+    First.Free;
+    First := nil;
+    Check('shared reference survives closing a tab', Second.RequestContext = Context);
+    Check('cannot start before CEF', not Second.Chromium.CreateBrowser(nil, '', Context));
+    Check('failed creation is not pending', Second.IsClosed);
+    Second.CloseBrowser(True);
+    Second.RequestContext := nil;
+    Check('can reset an unopened window', Second.RequestContext = nil);
+  finally
+    Second.Free;
+    First.Free;
+  end;
+end;
+
 procedure TestHash;
 var
   Helper: TCEFOAuth2Helper;
@@ -257,6 +287,7 @@ begin
   TestBitmap;
   TestPanel;
   TestWithoutChromium;
+  TestWindowContexts;
   TestHash;
   if Failed > 0 then
   begin

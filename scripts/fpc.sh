@@ -1,16 +1,22 @@
 # Finds Free Pascal 3.2.4 and defines compile. Source this from the root of the repository.
 #
-# On macOS the Homebrew package is used by its full path, so that another
-# version of Free Pascal can stay the default one. FPC overrides the choice.
-if [ -z "$FPC" ]; then
+# Follow Arti Studio on macOS, including its Intel toolchain installed by setup-fpc.sh.
+# FPC overrides the choice.
+if [ -z "$FPC" ] && [ "$(uname -s)" = Darwin ]; then
   FPC=fpc
-  for prefix in /opt/homebrew/opt/fpc /usr/local/opt/fpc; do
-    if [ -x "$prefix/bin/fpc" ]; then
+  case $(uname -m) in
+    arm64) compiler=ppca64 ;;
+    *) compiler=ppcx64 ;;
+  esac
+  for prefix in "$ARTI_FPC_PREFIX" /opt/homebrew/opt/fpc /usr/local/opt/fpc "$HOME/.arti-studio/fpc"; do
+    if [ -n "$prefix" ] && [ -x "$prefix/bin/$compiler" ]; then
       FPC_PREFIX=$prefix
       break
     fi
   done
 fi
+
+FPC=${FPC:-fpc}
 
 if [ -n "$FPC_PREFIX" ]; then
   case $(uname -m) in

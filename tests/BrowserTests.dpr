@@ -5,7 +5,7 @@ program BrowserTests;
 uses
   SysUtils, Classes, Vcl.Controls, Vcl.Graphics, Vcl.Forms, Vcl.ExtCtrls, uCEFTypes,
   uCEFInterfaces, uCEFApplication, uCEFBrowserWindow, uCEFOSRBrowserWindow, uCEFChromiumWindow,
-  CefStart;
+  uCEFRequestContext, CefStart;
 
 const
   { How long to wait for each step, in milliseconds }
@@ -28,6 +28,8 @@ type
     FWaited: Integer;
     FWebTitle, FOsrTitle, FOtherTitle, FWebLog, FOsrLog: string;
     FOtherCreated, FOtherClosed: Boolean;
+    procedure PrepareWeb(Sender: TObject);
+    procedure CheckContext;
     procedure WebTitle(Sender: TObject; const Browser: ICefBrowser; const Title: ustring);
     procedure OsrTitle(Sender: TObject; const Browser: ICefBrowser; const Title: ustring);
     procedure OtherTitle(Sender: TObject; const Browser: ICefBrowser; const Title: ustring);
@@ -79,7 +81,7 @@ begin
   SetBounds(100, 100, 700, 400);
   OnCloseQuery := MayClose;
   FWeb := TBrowserWindow.Create(Self);
-  FWeb.Parent := Self;
+  GlobalCEFApp.AddContextInitializedHandler(PrepareWeb);
   FWeb.SetBounds(0, 0, 300, 300);
   FWeb.Chromium.OnTitleChange := WebTitle;
   FWeb.Chromium.OnConsoleMessage := WebMessage;
@@ -95,6 +97,34 @@ begin
   FTimer := TTimer.Create(Self);
   FTimer.Interval := Tick;
   FTimer.OnTimer := Look;
+end;
+
+procedure TTestForm.PrepareWeb(Sender: TObject);
+begin
+  GlobalCEFApp.RemoveContextInitializedHandler(PrepareWeb);
+  FWeb.RequestContext := TCefRequestContextRef.New('', '', '', False, False);
+  Check('in-memory context created', FWeb.RequestContext <> nil);
+  if FWeb.RequestContext <> nil then
+    FWeb.Parent := Self;
+end;
+
+procedure TTestForm.CheckContext;
+var
+  Actual: ICefRequestContext;
+  Rejected: Boolean;
+begin
+  Actual := FWeb.Chromium.RequestContext;
+  Check('uses the requested storage', (Actual <> nil) and (FWeb.RequestContext <> nil)
+    and Actual.IsSharingWith(FWeb.RequestContext));
+  Check('separate from global storage', (Actual <> nil)
+    and not Actual.IsSharingWith(TCefRequestContextRef.Global));
+  Rejected := False;
+  try
+    FWeb.RequestContext := nil;
+  except
+    on EInvalidOperation do Rejected := True;
+  end;
+  Check('cannot replace a live context', Rejected and (FWeb.RequestContext <> nil));
 end;
 
 procedure TTestForm.WebTitle(Sender: TObject; const Browser: ICefBrowser; const Title: ustring);
@@ -205,7 +235,11 @@ begin
   Inc(FStep);
   FWaited := 0;
   case FStep of
-    stScript: FWeb.Chromium.ExecuteJavaScript('console.log("sum " + (20 + 22))', 'about:blank');
+    stScript:
+      begin
+        CheckContext;
+        FWeb.Chromium.ExecuteJavaScript('console.log("sum " + (20 + 22))', 'about:blank');
+      end;
     stClick: Click(60, 40);
     stText:
       begin

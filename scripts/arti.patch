@@ -236,7 +236,7 @@ index 59d6758..dfe3318 100644
 -
  end.
 diff --git a/src/ucefbrowserwindow.pas b/src/ucefbrowserwindow.pas
-index 4f4c10b..4a89d4d 100644
+index 4f4c10b..1cae23d 100644
 --- a/src/ucefbrowserwindow.pas
 +++ b/src/ucefbrowserwindow.pas
 @@ -7,11 +7,11 @@ interface
@@ -253,7 +253,20 @@ index 4f4c10b..4a89d4d 100644
  
  type
  
-@@ -193,8 +193,10 @@ type
+@@ -183,6 +183,7 @@ type
+   TBrowserWindow = class(TCEFLinkedWinControlBase)
+     private
+       FChromiumWrapper  : TChromiumWrapper;
++      FRequestContext   : ICefRequestContext;
+ 
+       FOnBrowserClosed  : TNotifyEvent;
+       FOnBrowserCreated : TNotifyEvent;
+@@ -190,11 +191,15 @@ type
+ 
+       procedure   DoCreateBrowser(Sender: TObject);
+       procedure   DoCreateBrowserAfterContext(Sender: TObject);
++      procedure   CancelPendingCreate;
++      procedure   SetRequestContext(const AValue: ICefRequestContext);
        function    GetEmbeddedChromium: TEmbeddedChromium;
      protected
        function    GetChromium: TChromium; override;
@@ -266,15 +279,27 @@ index 4f4c10b..4a89d4d 100644
  
        procedure   DoEnter; override;
        procedure   DoExit; override;
-@@ -204,7 +206,6 @@ type
+@@ -204,13 +209,18 @@ type
      public
        constructor Create(AOwner: TComponent); override;
        destructor  Destroy; override;
 -      procedure   CreateHandle; override;
  
++      // Optional, on the UI thread after the host widget is ready.
++      procedure   StartPendingBrowser;
        procedure   CloseBrowser(aForceClose: boolean);
        procedure   WaitForBrowserClosed;
-@@ -221,10 +222,6 @@ type
+       function    IsClosed: boolean;
+       procedure   LoadURL(aURL: ustring);
+ 
++      // Set before creation. nil uses the global context. Windows with the
++      // same context share storage even if their CEF handlers differ.
++      property    RequestContext: ICefRequestContext read FRequestContext write SetRequestContext;
++
+     published
+       property    Chromium: TEmbeddedChromium read GetEmbeddedChromium;
+ 
+@@ -221,10 +231,6 @@ type
        property    OnBrowserClosed  : TNotifyEvent read FOnBrowserClosed write FOnBrowserClosed;
    end;
  
@@ -285,7 +310,69 @@ index 4f4c10b..4a89d4d 100644
  implementation
  
  { TEmbeddedChromium }
-@@ -567,9 +564,9 @@ begin
+@@ -326,7 +332,9 @@ begin
+   FState := csCreatingBrowser;
+   Result := inherited CreateBrowser(aBrowserParent, aWindowName, aContext,
+     aExtraInfo);
+-  if Initialized then
++  if not Result then
++    FState := csNoBrowser
++  else if Initialized then
+     DoCreated(0);
+ end;
+ 
+@@ -469,7 +477,7 @@ begin
+   if FChromium.HasBrowser then
+     exit(False);
+ 
+-  Result := FChromium.CreateBrowser(FBrowserWindow, '');
++  Result := FChromium.CreateBrowser(FBrowserWindow, '', FBrowserWindow.RequestContext);
+ end;
+ 
+ procedure TChromiumWrapper.LoadURL(aURL: ustring);
+@@ -514,6 +522,28 @@ end;
+ 
+ { TBrowserWindow }
+ 
++procedure TBrowserWindow.SetRequestContext(const AValue: ICefRequestContext);
++begin
++  if not IsClosed then
++    raise EInvalidOperation.Create('Set RequestContext before creating the browser');
++  FRequestContext := AValue;
++end;
++
++procedure TBrowserWindow.CancelPendingCreate;
++begin
++  if GlobalCEFApp <> nil then
++    GlobalCEFApp.RemoveContextInitializedHandler(@DoCreateBrowserAfterContext);
++  FreeAndNil(FTimer);
++end;
++
++procedure TBrowserWindow.StartPendingBrowser;
++begin
++  if (GlobalCEFApp <> nil) and GlobalCEFApp.GlobalContextInitialized and
++     HandleAllocated and (FTimer <> nil) and FTimer.Enabled and
++     (FChromiumWrapper <> nil) and not FChromiumWrapper.Chromium.HasBrowser then
++    DoCreateBrowser(nil);
++end;
++
+ procedure TBrowserWindow.DoCreateBrowser(Sender: TObject);
+ begin
+   if FTimer <> nil then
+@@ -549,7 +579,12 @@ procedure TBrowserWindow.DoCreateBrowserAfterContext(Sender: TObject);
+ begin
+   {$IFnDEF WINDOWS}
+   FTimer := TTimer.Create(Self);
++  {$IFDEF MACOSX}
++  // Let Cocoa finish creating the host widget before embedding Chromium.
++  FTimer.Interval := 1;
++  {$ELSE}
+   FTimer.Interval := 20;
++  {$ENDIF}
+   FTimer.OnTimer := @DoCreateBrowser;
+   FTimer.Enabled := True;
+   {$ELSE}
+@@ -567,9 +602,9 @@ begin
    Result := FChromiumWrapper.FChromium;
  end;
  
@@ -297,16 +384,18 @@ index 4f4c10b..4a89d4d 100644
    if not (csDesigning in ComponentState) then begin
      (* On Windows we can create the browser immediately.
         But at least on Linux, we need to wait
-@@ -579,7 +576,7 @@ begin
+@@ -579,31 +614,30 @@ begin
    end;
  end;
  
 -procedure TBrowserWindow.DestroyHandle;
 +procedure TBrowserWindow.DestroyWidget;
  begin
-   if FTimer <> nil then
-     FreeAndNil(FTimer);
-@@ -588,22 +585,22 @@ begin
+-  if FTimer <> nil then
+-    FreeAndNil(FTimer);
++  CancelPendingCreate;
+ 
+   if (GlobalCEFApp = nil) or
       (not FChromiumWrapper.Chromium.HasBrowser) or
       (csDesigning in ComponentState)
    then begin
@@ -334,7 +423,7 @@ index 4f4c10b..4a89d4d 100644
  
    if not (csDesigning in ComponentState) and HandleAllocated then
      Chromium.NotifyMoveOrResizeStarted;
-@@ -626,7 +623,7 @@ procedure TBrowserWindow.DoOnCreated;
+@@ -626,7 +660,7 @@ procedure TBrowserWindow.DoOnCreated;
  begin
    {$IFDEF FPC}{$IFDEF LINUX}
    Chromium.UpdateXWindowVisibility(Visible);
@@ -343,7 +432,7 @@ index 4f4c10b..4a89d4d 100644
    {$ENDIF}{$ENDIF}
    if Assigned(FOnBrowserCreated) then
      FOnBrowserCreated(Self);
-@@ -642,14 +639,13 @@ end;
+@@ -642,14 +676,13 @@ end;
  
  procedure TBrowserWindow.DoOnFocus(Data: PtrInt);
  begin
@@ -359,7 +448,16 @@ index 4f4c10b..4a89d4d 100644
  end;
  
  destructor TBrowserWindow.Destroy;
-@@ -680,16 +676,5 @@ begin
+@@ -662,6 +695,8 @@ end;
+ 
+ procedure TBrowserWindow.CloseBrowser(aForceClose: boolean);
+ begin
++  if IsClosed then
++    CancelPendingCreate;
+   FChromiumWrapper.CloseBrowser(aForceClose);
+ end;
+ 
+@@ -680,16 +715,5 @@ begin
    FChromiumWrapper.LoadURL(aURL);
  end;
  
@@ -1024,7 +1122,7 @@ index 8f402e2..b3dbc0d 100644
 -
  end.
 diff --git a/src/ucefchromiumcore.pas b/src/ucefchromiumcore.pas
-index 787782c..03d425a 100644
+index 787782c..f259ed6 100644
 --- a/src/ucefchromiumcore.pas
 +++ b/src/ucefchromiumcore.pas
 @@ -18,8 +18,8 @@ uses
@@ -1055,7 +1153,26 @@ index 787782c..03d425a 100644
          {$IFDEF LCLGTK2}gdk2x, gtk2,{$ENDIF}
          {$IFDEF LCLGTK3}LazGLib2,{$ENDIF}
          {$IFDEF LCLQT}qt4,{$ENDIF}
-@@ -6261,9 +6260,7 @@ begin
+@@ -5361,6 +5360,9 @@ begin
+ 
+           TempNewContext := TCefRequestContextRef.Shared(TempOldContext, FReqContextHandler);
+ 
++          // Never silently open an isolated browser with the global context.
++          if (aContext <> nil) and (TempNewContext = nil) then exit;
++
+           if GlobalCEFApp.MultiThreadedMessageLoop then
+             Result := CreateBrowserHost(@FWindowInfo.WindowInfoRecord, FDefaultUrl, @FBrowserSettings, aExtraInfo, TempNewContext)
+            else
+@@ -5417,6 +5419,8 @@ begin
+ 
+           TempNewContext := TCefRequestContextRef.Shared(TempOldContext, FReqContextHandler);
+ 
++          if (aContext <> nil) and (TempNewContext = nil) then exit;
++
+           Result := aBrowserViewComp.CreateBrowserView(FHandler, aURL, FBrowserSettings, aExtraInfo, TempNewContext);
+         end;
+     except
+@@ -6261,9 +6265,7 @@ begin
                 (PGtkWidget(TempParent)^.Window <> nil) then
                FXDisplay := GDK_WINDOW_XDISPLAY(PGtkWidget(TempParent)^.Window);
              {$ENDIF}
@@ -1066,7 +1183,7 @@ index 787782c..03d425a 100644
              {$IF DEFINED(LCLQT) OR DEFINED(LCLQT5)}
              FXDisplay := QX11Info_display();
              {$IFEND}
-@@ -10588,7 +10585,7 @@ begin
+@@ -10588,7 +10590,7 @@ begin
    TempXDisplay := XDisplay;
  
    if (TempXDisplay <> nil) then

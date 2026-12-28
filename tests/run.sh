@@ -8,7 +8,9 @@ if [ ! -f "$ARTI_STUDIO/src/vcl/Vcl.Forms.pas" ]; then
   echo "Set ARTI_STUDIO to the folder of the sources of Arti Studio." >&2
   exit 2
 fi
-VCL="-Fu$ARTI_STUDIO/src/vcl -Fu$ARTI_STUDIO/src/vcl/lnet -Fi$ARTI_STUDIO/src/vcl/lnet"
+LNET=$ARTI_STUDIO/src/lnet/src
+[ -d "$LNET" ] || LNET=$ARTI_STUDIO/src/vcl/lnet
+VCL="-Fu$ARTI_STUDIO/src/vcl -Fu$LNET -Fi$LNET"
 . scripts/fpc.sh
 OUT=build/tests
 rm -rf "$OUT"

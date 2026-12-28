@@ -5360,6 +5360,9 @@ begin
 
           TempNewContext := TCefRequestContextRef.Shared(TempOldContext, FReqContextHandler);
 
+          // Never silently open an isolated browser with the global context.
+          if (aContext <> nil) and (TempNewContext = nil) then exit;
+
           if GlobalCEFApp.MultiThreadedMessageLoop then
             Result := CreateBrowserHost(@FWindowInfo.WindowInfoRecord, FDefaultUrl, @FBrowserSettings, aExtraInfo, TempNewContext)
            else
@@ -5415,6 +5418,8 @@ begin
             TempOldContext := aContext;
 
           TempNewContext := TCefRequestContextRef.Shared(TempOldContext, FReqContextHandler);
+
+          if (aContext <> nil) and (TempNewContext = nil) then exit;
 
           Result := aBrowserViewComp.CreateBrowserView(FHandler, aURL, FBrowserSettings, aExtraInfo, TempNewContext);
         end;
