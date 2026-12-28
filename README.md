@@ -28,6 +28,20 @@ scripts/cef.sh ~/work/build               # 리눅스: 실행 파일이 있는 �
 
 배포하는 프로그램에는 스크립트가 넣은 `LICENSE-CEF.txt`와 `CREDITS-CEF.html`을 남겨 두세요.
 
+### 다른 Mac용으로 묶기
+
+다른 CPU를 대상으로 교차 빌드했다면 아래처럼 새 앱에 본체와 같은 CPU의 보조 프로그램과 CEF를 넣습니다. `CEF_MAC_TARGET`에는 `arm64` 또는 `x86_64`를 지정합니다. macOS에서만 사용할 수 있습니다.
+
+```sh
+CEF_MAC_TARGET=arm64 CEF_HELPER=/absolute/path/CefHelper \
+  scripts/cef.sh /absolute/path/Browser.app
+codesign --verify --deep --strict /absolute/path/Browser.app
+```
+
+이 명령은 앱과 보조 프로그램의 CPU를 먼저 확인합니다. 내려받은 파일과 직접 지정한 `CEF_ARCHIVE`는 모두 [공식 아카이브](https://cef-builds.spotifycdn.com/index.html)의 버전별 SHA-256과 대조합니다. 새 작업 폴더에서 CEF 본체와 라이브러리 세 개를 검사하고 보조 앱 다섯 개를 만듭니다. 기존 CEF 캐시는 사용하지 않으며 대상 앱에 이미 CEF나 보조 앱이 들어 있으면 중단합니다. 앱의 실행은 대상 Mac에서 확인하세요.
+
+버전을 바꿀 때 `scripts/mac-target.sh`의 두 아카이브 이름과 SHA-256도 갱신합니다. `sh tests/mac-target.sh`는 인터넷 연결 없이 잘못된 대상과 입력 파일 거부 동작을 검사합니다.
+
 ## 사용 예
 
 크로미엄은 폼보다 먼저 시작하고, 폼이 모두 사라진 다음에 끝내야 합니다. [CefStart.pas](examples/browser/CefStart.pas)가 그 일을 하니 프로젝트에 복사해서 씁니다.

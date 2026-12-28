@@ -2,7 +2,8 @@
 # Replaces src with a version of CEF4Delphi.
 # Usage: scripts/update.sh <commit or tag of CEF4Delphi>
 # Then look at the changes with git diff, set VERSION in scripts/cef.sh to the version of
-# src/uCEFVersion.inc, run tests/run.sh, and compare packages/CEF4Delphi.dpk with the units. When
+# src/uCEFVersion.inc, refresh the matching macOS SHA-256 pins in scripts/mac-target.sh,
+# run tests/run.sh, and compare packages/CEF4Delphi.dpk with the units. When
 # arti.patch no longer fits, look at each change again.
 # After a change in src: scripts/update.sh --patch <commit> writes arti.patch anew.
 set -e
