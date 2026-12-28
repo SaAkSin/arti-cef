@@ -694,17 +694,15 @@ end;
 
 function TCefBrowserHostRef.SendDevToolsMessage(const message_: ustring): boolean;
 var
-  TempMsg : TCefStringUtf8;
-  TempLen : integer;
+  TempMsg : UTF8String;
 begin
-  TempMsg.str    := nil;
-  TempMsg.length := 0;
-  TempMsg.dtor   := nil;
-
-  TempLen := length(message_);
-  Result  := (TempLen > 0) and
-             (cef_string_wide_to_utf8(PWideChar(@message_[1]), TempLen, @TempMsg) <> 0) and
-             (PCefBrowserHost(FData)^.send_dev_tools_message(PCefBrowserHost(FData), TempMsg.str, TempMsg.length) <> 0);
+  // Pascal UnicodeString is UTF-16. Native wchar_t is 32 bits on macOS
+  // and Linux, so cef_string_wide_to_utf8 cannot consume that buffer.
+  // Keep the encoded bytes alive until CEF has copied the message.
+  TempMsg := UTF8Encode(message_);
+  Result := (Length(TempMsg) > 0) and
+            (PCefBrowserHost(FData)^.send_dev_tools_message(PCefBrowserHost(FData),
+                                                           PAnsiChar(TempMsg), Length(TempMsg)) <> 0);
 end;
 
 function TCefBrowserHostRef.ExecuteDevToolsMethod(message_id: integer; const method: ustring; const params: ICefDictionaryValue): Integer;

@@ -7,7 +7,7 @@ program CefTests;
 uses
   SysUtils, Classes, Vcl.Controls, Vcl.Graphics, Vcl.Forms, uCEFTypes, uCEFArti, uCEFArtiVcl,
   uCEFBrowserBitmap, uCEFBufferPanel, uCEFOAuth2Helper, uCEFChromium, uCEFLinkedWindowParent,
-  uCEFMiscFunctions, uCEFApplication, uCEFBrowserWindow, uCEFRequestContext, uCEFInterfaces;
+  uCEFMiscFunctions, uCEFApplication, uCEFBrowserWindow, uCEFRequestContext, uCEFInterfaces, uCEFBrowser;
 
 type
   TListener = class
@@ -260,6 +260,37 @@ begin
   end;
 end;
 
+var
+  DevToolsBytes: UTF8String;
+  DevToolsCalls: Integer;
+
+function CaptureMessage(Self: PCefBrowserHost; const Data: Pointer; Size: NativeUInt): Integer; stdcall;
+begin
+  Inc(DevToolsCalls);
+  SetString(DevToolsBytes, PAnsiChar(Data), Size);
+  Result := Ord(DevToolsCalls = 1);
+end;
+
+procedure TestDevToolsMessage;
+var
+  Storage: TCefBrowserHost;
+  Host: ICefBrowserHost;
+  MessageText: UnicodeString;
+const
+  Expected: UTF8String = '{"text":"'#$EC#$97#$B0#$ED#$95#$84#$F0#$9F#$8C#$8D'"}';
+begin
+  FillChar(Storage, SizeOf(Storage), 0);
+  Storage.send_dev_tools_message := CaptureMessage;
+  Host := TCefBrowserHostRef.UnWrap(@Storage);
+  MessageText := '{"text":"'#$C5F0#$D544#$D83C#$DF0D'"}';
+  Check('empty DevTools message rejected locally', not Host.SendDevToolsMessage('') and (DevToolsCalls = 0));
+  Check('DevTools UTF-8 including non-BMP', Host.SendDevToolsMessage(MessageText) and
+    (DevToolsBytes = Expected) and (DevToolsCalls = 1));
+  Check('DevTools send failure propagated', not Host.SendDevToolsMessage('{}') and
+    (DevToolsBytes = '{}') and (DevToolsCalls = 2));
+  Host := nil;
+end;
+
 procedure TestHash;
 var
   Helper: TCEFOAuth2Helper;
@@ -288,6 +319,7 @@ begin
   TestPanel;
   TestWithoutChromium;
   TestWindowContexts;
+  TestDevToolsMessage;
   TestHash;
   if Failed > 0 then
   begin
