@@ -7,13 +7,17 @@
 #
 # The framework is more than 100 MB to download. It is kept in build/cef. Set CEF_ARCHIVE to a
 # file that is there already, SIGN_IDENTITY to sign with a certificate, and CEF_HELPER to a helper
-# of your own.
+# of your own. Set CEF_MAC_TARGET for a fresh cross-compiled app (see README).
 set -e
 if [ $# -ne 1 ] || [ ! -d "$1" ]; then
   echo "Usage: $0 <program.app, or the folder of the program on Linux>" >&2
   exit 2
 fi
-TARGET=$(cd "$1" && pwd)
+if [ -n "$CEF_MAC_TARGET" ] && [ -L "${1%/}" ]; then
+  echo 'Use a real app folder.' >&2
+  exit 2
+fi
+TARGET=$(cd "$1" && pwd -P)
 cd "$(dirname "$0")/.."
 # The version that the units were made for. src/uCEFVersion.inc has its numbers, and
 # https://cef-builds.spotifycdn.com/index.html the whole name.
@@ -28,9 +32,16 @@ case $(uname -s)-$(uname -m) in
     exit 1
     ;;
 esac
+FRAMEWORK='Chromium Embedded Framework.framework'
+if [ -n "$CEF_MAC_TARGET" ]; then
+  . scripts/mac-target.sh
+  prepare_mac_target
+fi
 NAME=cef_binary_${VERSION}_${PLATFORM}_minimal
 CEF=build/cef/$NAME
-if [ ! -d "$CEF/Release" ]; then
+if [ -n "$CEF_MAC_TARGET" ]; then
+  extract_mac_target
+elif [ ! -d "$CEF/Release" ]; then
   mkdir -p build/cef
   if [ -z "$CEF_ARCHIVE" ]; then
     CEF_ARCHIVE=build/cef/$NAME.tar.bz2
@@ -75,18 +86,22 @@ if [ "$(uname -s)" = Linux ]; then
   exit 0
 fi
 
-FRAMEWORK='Chromium Embedded Framework.framework'
 PROGRAM=$(basename "$TARGET" .app)
 IDENTIFIER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$TARGET/Contents/Info.plist")
 mkdir -p "$TARGET/Contents/Frameworks"
-rm -rf "$TARGET/Contents/Frameworks/$FRAMEWORK"
-cp -R "$CEF/Release/$FRAMEWORK" "$TARGET/Contents/Frameworks/"
+if [ -n "$CEF_MAC_TARGET" ]; then
+  target_absent "$TARGET/Contents/Frameworks/$FRAMEWORK"
+  mv "$CEF/Release/$FRAMEWORK" "$TARGET/Contents/Frameworks/"
+else
+  rm -rf "$TARGET/Contents/Frameworks/$FRAMEWORK"
+  cp -R "$CEF/Release/$FRAMEWORK" "$TARGET/Contents/Frameworks/"
+fi
 licenses "$TARGET/Contents/Resources"
 for KIND in '' ' (GPU)' ' (Renderer)' ' (Plugin)' ' (Alerts)'; do
   HELPER="$PROGRAM Helper$KIND"
   BUNDLE="$TARGET/Contents/Frameworks/$HELPER.app"
   ID=$(echo "$KIND" | tr -d ' ()' | tr '[:upper:]' '[:lower:]')
-  rm -rf "$BUNDLE"
+  if [ -n "$CEF_MAC_TARGET" ]; then target_absent "$BUNDLE"; else rm -rf "$BUNDLE"; fi
   mkdir -p "$BUNDLE/Contents/MacOS"
   cp "$CEF_HELPER" "$BUNDLE/Contents/MacOS/$HELPER"
   cat > "$BUNDLE/Contents/Info.plist" <<PLIST
