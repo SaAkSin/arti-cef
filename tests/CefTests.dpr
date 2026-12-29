@@ -5,7 +5,7 @@ program CefTests;
 {$APPTYPE CONSOLE}
 
 uses
-  SysUtils, Classes, Math, {$ifdef UNIX}ctypes, pthreads, {$endif}Vcl.Controls, Vcl.Graphics, Vcl.Forms, uCEFTypes, uCEFArti, uCEFArtiVcl,
+  SysUtils, Classes, Math, {$ifdef UNIX}ctypes, UnixType, pthreads, {$endif}Vcl.Controls, Vcl.Graphics, Vcl.Forms, uCEFTypes, uCEFArti, uCEFArtiVcl,
   uCEFBrowserBitmap, uCEFBufferPanel, uCEFOAuth2Helper, uCEFChromium, uCEFLinkedWindowParent,
   uCEFMiscFunctions, uCEFApplicationCore, uCEFApplication, uCEFBrowserWindow, uCEFRequestContext, uCEFInterfaces, uCEFBrowser;
 
