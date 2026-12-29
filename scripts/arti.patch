@@ -36,7 +36,7 @@ index 1b18b9e..235c633 100644
  
    inherited Create;
 diff --git a/src/ucefapplicationcore.pas b/src/ucefapplicationcore.pas
-index 6d78b4f..d872582 100644
+index 6d78b4f..5549327 100644
 --- a/src/ucefapplicationcore.pas
 +++ b/src/ucefapplicationcore.pas
 @@ -24,7 +24,7 @@ uses
@@ -65,7 +65,17 @@ index 6d78b4f..d872582 100644
      {$ELSE}
        TlHelp32, {$IFDEF MSWINDOWS}PSAPI,{$ENDIF}
      {$ENDIF}
-@@ -3120,8 +3121,19 @@ procedure TCefApplicationCore.DoMessageLoopWork;
+@@ -2359,6 +2360,9 @@ begin
+   IsMultiThread := True;
+ 
+   SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);
++  {$IFDEF FPC}
++  CefQuietThreads;
++  {$ENDIF}
+ end;
+ 
+ destructor TCefApplicationCore.Destroy;
+@@ -3120,8 +3124,19 @@ procedure TCefApplicationCore.DoMessageLoopWork;
  begin
    if FLibLoaded and
       not(FMultiThreadedMessageLoop) and
@@ -87,7 +97,7 @@ index 6d78b4f..d872582 100644
  end;
  
  procedure TCefApplicationCore.RunMessageLoop;
-@@ -3129,7 +3141,13 @@ begin
+@@ -3129,7 +3144,13 @@ begin
    if FLibLoaded and
       not(FMultiThreadedMessageLoop) and
       not(FExternalMessagePump) then
@@ -102,7 +112,7 @@ index 6d78b4f..d872582 100644
  end;
  
  procedure TCefApplicationCore.QuitMessageLoop;
-@@ -3175,6 +3193,12 @@ begin
+@@ -3175,6 +3196,12 @@ begin
    if (FForcedDeviceScaleFactor <> 0) then
      FDeviceScaleFactor := FForcedDeviceScaleFactor
     else
@@ -115,7 +125,7 @@ index 6d78b4f..d872582 100644
      FDeviceScaleFactor := GetDeviceScaleFactor;
  end;
  
-@@ -3434,8 +3458,25 @@ begin
+@@ -3434,8 +3461,25 @@ begin
          InitializeSettings(FAppSettings);
          InitializeCefMainArgs(TempArgs);
  
@@ -141,7 +151,7 @@ index 6d78b4f..d872582 100644
              Result  := True;
              FStatus := asInitialized;
            end
-@@ -3601,11 +3642,7 @@ begin
+@@ -3601,11 +3645,7 @@ begin
  
        {$IFDEF LINUX}
          {$IFDEF FPC}
@@ -154,7 +164,7 @@ index 6d78b4f..d872582 100644
          {$ELSE}
          // TO-DO: Find a way to show message boxes in FMXLinux
          {$ENDIF}
-@@ -3613,7 +3650,7 @@ begin
+@@ -3613,7 +3653,7 @@ begin
  
        {$IFDEF MACOSX}
          {$IFDEF FPC}

@@ -26,6 +26,12 @@ function CefNativeKeyCode: Integer;
 { Tells the user something before there is a window, or without one }
 procedure CefShowError(const Text: string);
 
+{ Free Pascal lets a division by zero and the like stop the program. It turns that on in a thread
+  of Chromium too, once the thread calls Pascal for the first time. Chromium divides by zero where
+  a picture is transparent, and a page with such an icon ended the program. This keeps it off in
+  the threads that come to Pascal from now on. SetExceptionMask is only for the thread that calls. }
+procedure CefQuietThreads;
+
 {$ifdef DARWIN}
 { Chromium asks the application object whether it is handling an event. This teaches that of the
   VCL to answer. Call it before GlobalCEFApp.StartMainProcess. The name is that of the function
@@ -84,8 +90,34 @@ var
 implementation
 
 uses
-  dynlibs{$ifdef DARWIN}, MacOSAll, uCEFMacOSConstants{$endif}
+  Math, dynlibs{$ifdef DARWIN}, MacOSAll, uCEFMacOSConstants{$endif}
   {$ifdef LINUX}, Classes, uCEFArtiX11{$endif};
+
+var
+  ThreadsAreQuiet: Boolean = False;
+  OldThreadInit: procedure = nil;
+
+{ InitThread of Free Pascal calls this after SysInitFPU, which has set the exceptions. }
+procedure QuietThread;
+begin
+  if Assigned(OldThreadInit) then
+    OldThreadInit();
+  SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow,
+    exPrecision]);
+end;
+
+procedure CefQuietThreads;
+var
+  Manager: TUnicodeStringManager;
+begin
+  if ThreadsAreQuiet then
+    Exit;
+  ThreadsAreQuiet := True;
+  GetUnicodeStringManager(Manager);
+  OldThreadInit := Manager.ThreadInitProc;
+  Manager.ThreadInitProc := @QuietThread;
+  SetUnicodeStringManager(Manager);
+end;
 
 {$ifdef DARWIN}
 function FindView(View: NSView; const Mark: NSString): NSView;
