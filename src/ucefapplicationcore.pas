@@ -2360,6 +2360,9 @@ begin
   IsMultiThread := True;
 
   SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);
+  {$IFDEF FPC}
+  CefQuietThreads;
+  {$ENDIF}
 end;
 
 destructor TCefApplicationCore.Destroy;

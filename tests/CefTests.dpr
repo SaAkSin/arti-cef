@@ -5,9 +5,9 @@ program CefTests;
 {$APPTYPE CONSOLE}
 
 uses
-  SysUtils, Classes, Vcl.Controls, Vcl.Graphics, Vcl.Forms, uCEFTypes, uCEFArti, uCEFArtiVcl,
+  SysUtils, Classes, Math, {$ifdef UNIX}ctypes, UnixType, pthreads, {$endif}Vcl.Controls, Vcl.Graphics, Vcl.Forms, uCEFTypes, uCEFArti, uCEFArtiVcl,
   uCEFBrowserBitmap, uCEFBufferPanel, uCEFOAuth2Helper, uCEFChromium, uCEFLinkedWindowParent,
-  uCEFMiscFunctions, uCEFApplication, uCEFBrowserWindow, uCEFRequestContext, uCEFInterfaces, uCEFBrowser;
+  uCEFMiscFunctions, uCEFApplicationCore, uCEFApplication, uCEFBrowserWindow, uCEFRequestContext, uCEFInterfaces, uCEFBrowser;
 
 type
   TListener = class
@@ -311,6 +311,40 @@ begin
   end;
 end;
 
+{$ifdef UNIX}
+threadvar
+  Entered: Integer;
+
+var
+  ForeignMask: TFPUExceptionMask;
+
+{ Free Pascal did not make this thread, as with those of Chromium. The first use of a threadvar is
+  what makes it known to Free Pascal, and that sets the exceptions of the thread. }
+function Foreign(Data: Pointer): Pointer; cdecl;
+begin
+  Entered := 1;
+  ForeignMask := GetExceptionMask;
+  Result := nil;
+end;
+
+procedure TestForeignThread;
+var
+  App: TCefApplicationCore;
+  Thread: pthread_t;
+begin
+  App := TCefApplicationCore.Create;
+  try
+    ForeignMask := [];
+    Check('a thread of the system', pthread_create(@Thread, nil, @Foreign, nil) = 0);
+    pthread_join(Thread, nil);
+    Check('dividing by zero does not stop a thread of Chromium',
+      [exInvalidOp, exZeroDivide, exOverflow] <= ForeignMask);
+  finally
+    App.Free;
+  end;
+end;
+{$endif}
+
 begin
   Application.Initialize;
   TestCalls;
@@ -321,6 +355,9 @@ begin
   TestWindowContexts;
   TestDevToolsMessage;
   TestHash;
+  {$ifdef UNIX}
+  TestForeignThread;
+  {$endif}
   if Failed > 0 then
   begin
     WriteLn(Failed, ' failed');
