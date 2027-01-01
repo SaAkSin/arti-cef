@@ -5,7 +5,7 @@ program BrowserTests;
 uses
   SysUtils, Classes, Vcl.Controls, Vcl.Graphics, Vcl.Forms, Vcl.ExtCtrls, uCEFTypes,
   uCEFInterfaces, uCEFApplication, uCEFBrowserWindow, uCEFOSRBrowserWindow, uCEFChromiumWindow,
-  uCEFRequestContext, CefStart;
+  uCEFRequestContext, uCEFDictionaryValue, CefStart;
 
 const
   { How long to wait for each step, in milliseconds }
@@ -14,13 +14,13 @@ const
 
 type
   TSteps = (stLoad, stScript, stPaint, stClick, stText, stBack, stResize, stHide, stShow,
-    stOther, stOtherClose, stClose);
+    stOther, stOtherClose, {$IFDEF DARWIN}stPopup, stPopupClose, {$ENDIF}stClose);
 
   TOsrAccess = class(TOsrBrowserWindow);
 
   TTestForm = class(TForm)
   private
-    FWeb: TBrowserWindow;
+    FWeb, FPopup: TBrowserWindow;
     FOsr: TOsrBrowserWindow;
     FOther: TChromiumWindow;
     FTimer: TTimer;
@@ -37,6 +37,12 @@ type
       const Message, Source: ustring; Line: Integer; out Result: Boolean);
     procedure OsrMessage(Sender: TObject; const Browser: ICefBrowser; Level: TCefLogSeverity;
       const Message, Source: ustring; Line: Integer; out Result: Boolean);
+    { The page opens a popup, which comes into FPopup. }
+    procedure WebPopup(Sender: TObject; const Browser: ICefBrowser; const Frame: ICefFrame;
+      PopupID: Integer; const TargetURL, TargetName: ustring; Disposition: TCefWindowOpenDisposition;
+      Gesture: Boolean; const Features: TCefPopupFeatures; var WindowInfo: TCefWindowInfo;
+      var Client: ICefClient; var Settings: TCefBrowserSettings; var Extra: ICefDictionaryValue;
+      var NoJS: Boolean; var Result: Boolean);
     procedure OtherCreated(Sender: TObject);
     procedure OtherClosed(Sender: TObject);
     procedure Closed(Sender: TObject);
@@ -157,6 +163,18 @@ begin
   Result := True;
 end;
 
+procedure TTestForm.WebPopup(Sender: TObject; const Browser: ICefBrowser; const Frame: ICefFrame;
+  PopupID: Integer; const TargetURL, TargetName: ustring; Disposition: TCefWindowOpenDisposition;
+  Gesture: Boolean; const Features: TCefPopupFeatures; var WindowInfo: TCefWindowInfo;
+  var Client: ICefClient; var Settings: TCefBrowserSettings; var Extra: ICefDictionaryValue;
+  var NoJS: Boolean; var Result: Boolean);
+begin
+  FPopup := TBrowserWindow.Create(Self);
+  FPopup.SetBounds(320, 310, 300, 80);
+  FPopup.Parent := Self;
+  Result := not FPopup.TakePopup(WindowInfo, Client);
+end;
+
 procedure TTestForm.OtherCreated(Sender: TObject);
 begin
   FOtherCreated := True;
@@ -211,6 +229,10 @@ begin
     stShow: Result := FWebLog = 'visible 280';
     stOther: Result := FOtherCreated and (FOtherTitle = 'ready');
     stOtherClose: Result := FOtherClosed;
+    {$IFDEF DARWIN}
+    stPopup: Result := FWebLog = 'popup answer';
+    stPopupClose: Result := (FPopup <> nil) and FPopup.IsClosed;
+    {$ENDIF}
     stClose: ;
   end;
 end;
@@ -218,7 +240,8 @@ end;
 const
   StepNames: array[TSteps] of string = ('pages load', 'script', 'off-screen page has its color',
     'click', 'Korean text', 'Backspace', 'new size', 'hidden', 'visible again',
-    'TChromiumWindow', 'TChromiumWindow closes', 'everything closes');
+    'TChromiumWindow', 'TChromiumWindow closes',
+    {$IFDEF DARWIN}'popup talks to its opener', 'popup closes itself', {$ENDIF}'everything closes');
 
 procedure TTestForm.Next;
 
@@ -231,6 +254,9 @@ procedure TTestForm.Next;
 
 var
   Key: Word;
+  {$IFDEF DARWIN}
+  Values: ICefDictionaryValue;
+  {$ENDIF}
 begin
   Inc(FStep);
   FWaited := 0;
@@ -276,6 +302,20 @@ begin
         Check('TChromiumWindow makes a browser', FOther.CreateBrowser);
       end;
     stOtherClose: FOther.CloseBrowser(True);
+    {$IFDEF DARWIN}
+    stPopup:
+      begin
+        FWeb.Chromium.OnBeforePopup := WebPopup;
+        { Chromium blocks a popup that no user has asked for. }
+        Values := TCefDictionaryValueRef.New;
+        Values.SetBool('userGesture', True);
+        Values.SetString('expression', 'onmessage = event => console.log("popup " + event.data); ' +
+          'popup = open("about:blank", "popup", "width=300"); ' +
+          'popup.eval("opener.postMessage(''answer'', ''*'')")');
+        FWeb.Chromium.ExecuteDevToolsMethod(0, 'Runtime.evaluate', Values);
+      end;
+    stPopupClose: FWeb.Chromium.ExecuteJavaScript('popup.close()', 'about:blank');
+    {$ENDIF}
     stClose: Close;
   end;
 end;
