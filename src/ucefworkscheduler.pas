@@ -38,6 +38,7 @@ type
       FDepleteWorkCycles  : cardinal;
       FDepleteWorkDelay   : cardinal;
       FDefaultInterval    : integer;
+      FFullSlices         : integer;
       FStopped            : boolean;
       FUseQueueThread     : boolean;
       {$IFDEF MSWINDOWS}
@@ -64,7 +65,7 @@ type
       procedure NextPulse(aInterval : integer);
       procedure ScheduleWork(const delay_ms : int64);
       procedure DoWork;
-      procedure DoMessageLoopWork;
+      procedure DoMessageLoopWork; virtual; // Changed for Arti Studio: for the tests
       procedure Initialize;
 
       procedure SetDefaultInterval(aValue : integer);
@@ -210,6 +211,7 @@ begin
   {$WARN SYMBOL_PLATFORM ON}
   {$ENDIF}
   FDefaultInterval    := CEF_TIMER_MAXDELAY;
+  FFullSlices         := 0;
   FDepleteWorkCycles  := CEF_TIMER_DEPLETEWORK_CYCLES;
   FDepleteWorkDelay   := CEF_TIMER_DEPLETEWORK_DELAY;
 end;
@@ -385,13 +387,33 @@ end;
 
 procedure TCEFWorkScheduler.Thread_OnPulse(Sender: TObject);
 begin
-  if not(FStopped) then DoMessageLoopWork;
+  if not(FStopped) then DoWork;
 end;
 
+// Changed for Arti Studio: CEF works for 10 ms and then returns, also when it has more to do. It does
+// not say so, and while work is left it does not ask for a call when more comes in. Until the default
+// interval was over, everything in the browser stood still. Now the rest goes on at once, after the
+// events of the system that have come in. CEF also spends its 10 ms waiting when something is due
+// soon, and the limit keeps that from using the processor all the time.
 procedure TCEFWorkScheduler.DoWork;
+const
+  SLICE     = 10;
+  MAXSLICES = 30;
+var
+  TempStart : QWord;
 begin
+  TempStart := GetTickCount64;
   DoMessageLoopWork;
-  NextPulse(FDefaultInterval);
+
+  if (GetTickCount64 - TempStart < SLICE) then
+    FFullSlices := 0
+   else
+    inc(FFullSlices);
+
+  if (FFullSlices > 0) and (FFullSlices <= MAXSLICES) then
+    NextPulse(1)
+   else
+    NextPulse(FDefaultInterval);
 end;
 
 procedure TCEFWorkScheduler.ScheduleWork(const delay_ms : int64);

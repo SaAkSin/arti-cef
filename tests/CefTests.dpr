@@ -7,7 +7,7 @@ program CefTests;
 uses
   SysUtils, Classes, Math, {$ifdef UNIX}ctypes, UnixType, pthreads, {$endif}Vcl.Controls, Vcl.Graphics, Vcl.Forms, uCEFTypes, uCEFArti, uCEFArtiVcl,
   uCEFBrowserBitmap, uCEFBufferPanel, uCEFOAuth2Helper, uCEFChromium, uCEFLinkedWindowParent,
-  uCEFMiscFunctions, uCEFApplicationCore, uCEFApplication, uCEFBrowserWindow, uCEFRequestContext, uCEFInterfaces, uCEFBrowser;
+  uCEFMiscFunctions, uCEFWorkScheduler, uCEFApplicationCore, uCEFApplication, uCEFBrowserWindow, uCEFRequestContext, uCEFInterfaces, uCEFBrowser;
 
 type
   TListener = class
@@ -28,6 +28,16 @@ type
   TOther = class(TThread)
     Listener: TListener;
     procedure Execute; override;
+  end;
+
+  { In place of CEF. The first calls take up all the time that CEF gives itself. }
+  TBusyScheduler = class(TCEFWorkScheduler)
+  protected
+    procedure DoMessageLoopWork; override;
+  public
+    Busy, Calls: Integer;
+    Ended: QWord;
+    Pauses: array[1..40] of Integer;
   end;
 
   TPanelAccess = class(TBufferPanel);
@@ -114,6 +124,58 @@ begin
   finally
     Gone.Free;
     Listener.Free;
+  end;
+end;
+
+procedure TBusyScheduler.DoMessageLoopWork;
+begin
+  if (Calls > 0) and (Calls <= High(Pauses)) then
+    Pauses[Calls] := GetTickCount64 - Ended;
+  Inc(Calls);
+  if Calls <= Busy then
+    Sleep(11);
+  Ended := GetTickCount64;
+end;
+
+{ CEF does not say that it has more to do than fits into one call. }
+procedure TestWorkLeft;
+var
+  Scheduler: TBusyScheduler;
+
+  procedure Run(Busy, Calls: Integer);
+  var
+    Start: QWord;
+  begin
+    Scheduler.Calls := 0;
+    Scheduler.Busy := Busy;
+    Start := GetTickCount64;
+    Scheduler.ScheduleMessagePumpWork(0);
+    while (Scheduler.Calls < Calls) and (GetTickCount64 - Start < 20000) do
+      CheckSynchronize(1);
+  end;
+
+  { A busy computer lengthens some of them. }
+  function Short(First, Last: Integer): Integer;
+  var
+    I: Integer;
+  begin
+    Result := 0;
+    for I := First to Last do
+      if Scheduler.Pauses[I] < 25 then
+        Inc(Result);
+  end;
+
+begin
+  Scheduler := TBusyScheduler.Create(nil);
+  try
+    Run(10, 13);
+    Check(Format('the rest of the work goes on at once: %d of 10', [Short(1, 10)]), Short(1, 10) > 5);
+    Check('then the calls are far apart again', Short(11, 12) = 0);
+    Run(40, 36);
+    Check(Format('also when there is a lot: %d of 30', [Short(1, 30)]), Short(1, 30) > 15);
+    Check('but not without end', Short(31, 35) = 0);
+  finally
+    Scheduler.Free;
   end;
 end;
 
@@ -348,6 +410,7 @@ end;
 begin
   Application.Initialize;
   TestCalls;
+  TestWorkLeft;
   TestMethodList;
   TestBitmap;
   TestPanel;
