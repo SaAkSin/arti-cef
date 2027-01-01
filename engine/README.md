@@ -4,11 +4,13 @@
 
 | | macOS | Windows | 리눅스 |
 | --- | --- | --- | --- |
-| H.264, HEVC | VideoToolbox | Media Foundation, D3D11 | VA-API(인텔, AMD), NVDEC(NVIDIA) |
+| H.264, HEVC | VideoToolbox | D3D11, 그래픽 카드가 풀지 못하면 Media Foundation의 소프트웨어 디코더 | VA-API(인텔, AMD), NVDEC(NVIDIA) |
 | AAC | AudioToolbox | Media Foundation | 시스템의 `libfdk-aac.so.2` |
 | AC-3, E-AC-3 | AudioToolbox | Media Foundation(윈도우에 있을 때) | 없음 |
 
 - 리눅스에서 `libfdk-aac.so.2`가 없으면 AAC 소리가 나오지 않습니다. 페이지에는 재생할 수 없는 형식이라고 알립니다.
+- Windows 11 24H2부터는 AC-3 디코더가 들어 있지 않습니다. 디코더가 실제로 준비되는 컴퓨터에서만 재생할 수 있는 형식이라고 알립니다.
+- Parallels의 가상 그래픽 카드에서는 가로가 4의 배수가 아닌 동영상(854x478, 1918x1078)의 색이 밀립니다. VP9도 같고 `--disable-gpu`에서는 바르게 나옵니다. 실제 그래픽 카드에서도 그런지는 확인하지 못했습니다.
 - NVIDIA 디코더는 샌드박스를 둔 별도의 프로세스에서 돕니다.
 - WebAudio에서 쓰는 AAC와 `.aac` 파일도 같은 디코더로 재생합니다. WebAudio의 AC-3와 E-AC-3는 지원하지 않습니다.
 
@@ -19,7 +21,8 @@
 | macOS arm64, x86_64 | H.264, HEVC, VP9, AV1, AAC(5.1, HE-AAC 포함), AC-3, E-AC-3, FLAC, Opus, MP3 재생 |
 | 리눅스 x86_64, NVIDIA | H.264, HEVC(10비트 4K 포함), VP9, AV1, AAC 재생, 탐색, 동영상 12개 동시 재생 |
 | 리눅스 VA-API | 시험할 컴퓨터가 없어 확인하지 못함 |
-| Windows | 아직 확인하지 못함 |
+| Windows 11 x64(Parallels 가상 컴퓨터) | H.264, HEVC(10비트 포함), VP9, AV1, AAC(5.1, HE-AAC, HE-AAC v2 포함), FLAC, Opus, MP3 재생과 탐색. H.264와 HEVC는 소프트웨어 디코더로 재생됨 |
+| Windows의 그래픽 카드 디코더, AC-3 | 시험할 컴퓨터가 없어 확인하지 못함 |
 
 소리는 페이지 안의 신호로 쟀습니다. 코덱의 특허 사용료는 이 패키지가 해결하지 않습니다. 배포하기 전에 직접 확인하세요.
 

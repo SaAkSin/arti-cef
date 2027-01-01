@@ -1941,7 +1941,7 @@ index b50c0ca..3c0ffdd 100644
    OutputCB output_cb_;
  
 diff --git a/media/filters/win/media_foundation_audio_decoder.cc b/media/filters/win/media_foundation_audio_decoder.cc
-index ed9529f..c78d1b3 100644
+index ed9529f..2a78535 100644
 --- a/media/filters/win/media_foundation_audio_decoder.cc
 +++ b/media/filters/win/media_foundation_audio_decoder.cc
 @@ -66,6 +66,14 @@ bool CodecSupportsFormat(const AudioDecoderConfig& config,
@@ -1970,38 +1970,23 @@ index ed9529f..c78d1b3 100644
            base::win::GetVersion() >= base::win::Version::WIN11_22H2) {
          return MFT_REGISTER_TYPE_INFO{MFMediaType_Audio, MFAudioFormat_AAC};
        }
-@@ -174,6 +184,37 @@ MediaFoundationAudioDecoder::Create() {
+@@ -174,6 +184,22 @@ MediaFoundationAudioDecoder::Create() {
               : nullptr;
  }
  
 +#if BUILDFLAG(ENABLE_PLATFORM_AC3_EAC3_AUDIO)
 +// static
 +bool MediaFoundationAudioDecoder::HasDolbyDecoder(AudioCodec codec) {
-+  if (!InitializeMediaFoundation()) {
++  // Windows 11 24H2 has no AC-3 decoder of its own any more, but a transform
++  // without output types may still be listed. So set up a decoder for real.
++  auto decoder = Create();
++  if (!decoder) {
 +    return false;
 +  }
-+  const MFT_REGISTER_TYPE_INFO input = {
-+      MFMediaType_Audio, codec == AudioCodec::kEAC3 ? MFAudioFormat_Dolby_DDPlus
-+                                                    : MFAudioFormat_Dolby_AC3};
-+  base::win::ScopedCoMem<IMFActivate*> activates;
-+  UINT32 count = 0;
-+  if (FAILED(MFTEnumEx(MFT_CATEGORY_AUDIO_DECODER,
-+                       MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_LOCALMFT |
-+                           MFT_ENUM_FLAG_SORTANDFILTER,
-+                       &input, nullptr, &activates, &count)) ||
-+      count == 0) {
-+    return false;
-+  }
-+  // CreateDecoder() takes the first one too.
-+  Microsoft::WRL::ComPtr<IMFTransform> transform;
-+  const HRESULT hr =
-+      UNSAFE_BUFFERS(activates.get()[0])->ActivateObject(IID_PPV_ARGS(&transform));
-+  // SAFETY: MFTEnumEx() returns `count` pointers.
-+  for (IMFActivate* activate :
-+       UNSAFE_BUFFERS(base::span(activates.get(), count))) {
-+    activate->Release();
-+  }
-+  return SUCCEEDED(hr);
++  decoder->config_ = AudioDecoderConfig(
++      codec, kSampleFormatS16, ChannelLayoutConfig::Stereo(), 48000, {},
++      EncryptionScheme::kUnencrypted);
++  return SUCCEEDED(decoder->CreateDecoder());
 +}
 +#endif  // BUILDFLAG(ENABLE_PLATFORM_AC3_EAC3_AUDIO)
 +
@@ -2034,10 +2019,10 @@ index 5cff3a4..3093358 100644
    MediaFoundationAudioDecoder(const MediaFoundationAudioDecoder&) = delete;
 diff --git a/media/filters/win/media_foundation_video_decoder.cc b/media/filters/win/media_foundation_video_decoder.cc
 new file mode 100644
-index 0000000..bc91a86
+index 0000000..4640ebf
 --- /dev/null
 +++ b/media/filters/win/media_foundation_video_decoder.cc
-@@ -0,0 +1,529 @@
+@@ -0,0 +1,534 @@
 +// Arti: the software video decoders of Windows, for computers where the GPU
 +// does not decode, such as virtual machines and remote desktops.
 +
@@ -2051,6 +2036,7 @@ index 0000000..bc91a86
 +#include <utility>
 +#include <vector>
 +
++#include "base/bits.h"
 +#include "base/compiler_specific.h"
 +#include "base/containers/span.h"
 +#include "base/functional/bind.h"
@@ -2500,8 +2486,12 @@ index 0000000..bc91a86
 +  const auto source_uv =
 +      lock.data().subspan((y_rows + top / 2) * stride + left * bytes);
 +
-+  const size_t y_stride = width * bytes;
-+  const size_t uv_stride = y_stride / 2;
++  // As in the frames that VideoFrame::CreateFrame() makes, each row begins at
++  // an aligned address.
++  const size_t y_stride =
++      base::bits::AlignUp(width * bytes, VideoFrame::kFrameAddressAlignment);
++  const size_t uv_stride = base::bits::AlignUp(
++      width / 2 * bytes, VideoFrame::kFrameAddressAlignment);
 +  const base::CheckedNumeric<size_t> y_size = base::CheckMul(y_stride, height);
 +  const base::CheckedNumeric<size_t> uv_size =
 +      base::CheckMul(uv_stride, height / 2);
@@ -3764,7 +3754,7 @@ index 1d1ec8a..a3bed83 100644
      audio_configs.emplace_back(AudioCodec::kAC3, AudioCodecProfile::kUnknown);
      audio_configs.emplace_back(AudioCodec::kEAC3, AudioCodecProfile::kUnknown);
 diff --git a/media/mojo/services/gpu_mojo_media_client_win.cc b/media/mojo/services/gpu_mojo_media_client_win.cc
-index 9716800..605d532 100644
+index 9716800..229149a 100644
 --- a/media/mojo/services/gpu_mojo_media_client_win.cc
 +++ b/media/mojo/services/gpu_mojo_media_client_win.cc
 @@ -9,6 +9,9 @@
@@ -3908,21 +3898,36 @@ index 9716800..605d532 100644
    }
  
    std::unique_ptr<AudioEncoder> CreatePlatformAudioEncoder(
-@@ -98,6 +192,13 @@ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
-       audio_configs.emplace_back(AudioCodec::kAC3, AudioCodecProfile::kUnknown);
-       audio_configs.emplace_back(AudioCodec::kEAC3,
-                                  AudioCodecProfile::kUnknown);
-+    } else {
-+      // Arti: the decoder may come from elsewhere, so ask Media Foundation.
-+      for (AudioCodec codec : {AudioCodec::kAC3, AudioCodec::kEAC3}) {
-+        if (MediaFoundationAudioDecoder::HasDolbyDecoder(codec)) {
-+          audio_configs.emplace_back(codec, AudioCodecProfile::kUnknown);
-+        }
+@@ -83,21 +177,13 @@ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
+     // as codec packs.
+     // Preloaded decoder dll is placed in SYSTEM folder and named as
+     // 'DolbyDecMFT.dll'.
+-    base::FilePath dolby_dec_mft_path =
+-        base::PathService::CheckedGet(base::DIR_SYSTEM);
+-    dolby_dec_mft_path = dolby_dec_mft_path.AppendASCII("DolbyDecMFT.dll");
+-    bool has_legacy_dolby_ac3_eac3_mft = false;
+-    {
+-      // AC3/EAC3 decoder check needs to access file system, so allow scoped
+-      // blocking here.
+-      base::ScopedAllowBlocking allow_blocking;
+-      has_legacy_dolby_ac3_eac3_mft = base::PathExists(dolby_dec_mft_path);
+-    }
+-    if (has_legacy_dolby_ac3_eac3_mft ||
+-        FindMediaFoundationPackageDecoder(AudioCodec::kEAC3)) {
+-      audio_configs.emplace_back(AudioCodec::kAC3, AudioCodecProfile::kUnknown);
+-      audio_configs.emplace_back(AudioCodec::kEAC3,
+-                                 AudioCodecProfile::kUnknown);
++    // Arti: a decoder that is listed or whose file is there may still not work,
++    // so each one is set up once. This also loads the package from the store.
++    FindMediaFoundationPackageDecoder(AudioCodec::kEAC3);
++    for (AudioCodec codec : {AudioCodec::kAC3, AudioCodec::kEAC3}) {
++      if (MediaFoundationAudioDecoder::HasDolbyDecoder(codec)) {
++        audio_configs.emplace_back(codec, AudioCodecProfile::kUnknown);
 +      }
      }
  #endif  // BUILDFLAG (ENABLE_PLATFORM_AC3_EAC3_AUDIO)
  
-@@ -106,6 +207,11 @@ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
+@@ -106,6 +192,11 @@ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
        audio_configs.emplace_back(AudioCodec::kAAC, AudioCodecProfile::kXHE_AAC);
      }
  
@@ -3934,7 +3939,7 @@ index 9716800..605d532 100644
      return audio_configs;
    }
  
-@@ -113,13 +219,14 @@ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
+@@ -113,13 +204,14 @@ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
    GetPlatformSupportedVideoDecoderConfigs() final {
      // This method must be called on the GPU main thread.
      SupportedVideoDecoderConfigs supported_configs;
