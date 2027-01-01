@@ -1,0 +1,18 @@
+# 모든 OS에 함께 쓰는 설정. OS마다 다른 것은 build.sh가 더한다.
+# 공식 배포본과 같은 최적화. PGO는 is_official_build가 켠다.
+is_official_build=true
+use_thin_lto=true
+is_component_build=false
+is_debug=false
+dcheck_always_on=false
+symbol_level=0
+blink_symbol_level=0
+v8_symbol_level=0
+# 코덱. FFmpeg에는 H.264, HEVC, AAC 디코더를 넣지 않고 운영체제의 디코더를 쓴다.
+proprietary_codecs=true
+ffmpeg_branding="Chromium"
+media_use_openh264=false
+enable_ffmpeg_video_decoders=false
+enable_platform_ac3_eac3_audio=true
+# 이것이 없으면 Chromium의 시험용 실험이 모두 켜진다.
+disable_fieldtrial_testing_config=true

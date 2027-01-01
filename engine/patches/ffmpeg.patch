@@ -1,0 +1,229 @@
+diff --git a/chromium/config/Chromium/linux/x64/config_components.h b/chromium/config/Chromium/linux/x64/config_components.h
+index 892b8df..49faf7e 100644
+--- a/chromium/config/Chromium/linux/x64/config_components.h
++++ b/chromium/config/Chromium/linux/x64/config_components.h
+@@ -1716,7 +1716,7 @@
+ #define CONFIG_AMOVIE_FILTER 0
+ #define CONFIG_MOVIE_FILTER 0
+ #define CONFIG_AA_DEMUXER 0
+-#define CONFIG_AAC_DEMUXER 0
++#define CONFIG_AAC_DEMUXER 1
+ #define CONFIG_AAX_DEMUXER 0
+ #define CONFIG_AC3_DEMUXER 0
+ #define CONFIG_AC4_DEMUXER 0
+diff --git a/chromium/config/Chromium/linux/x64/libavformat/demuxer_list.c b/chromium/config/Chromium/linux/x64/libavformat/demuxer_list.c
+index 570a644..29f1f59 100644
+--- a/chromium/config/Chromium/linux/x64/libavformat/demuxer_list.c
++++ b/chromium/config/Chromium/linux/x64/libavformat/demuxer_list.c
+@@ -1,4 +1,5 @@
+ static const FFInputFormat * const demuxer_list[] = {
++    &ff_aac_demuxer,
+     &ff_flac_demuxer,
+     &ff_matroska_demuxer,
+     &ff_mov_demuxer,
+diff --git a/chromium/config/Chromium/mac/arm64/config_components.h b/chromium/config/Chromium/mac/arm64/config_components.h
+index 892b8df..49faf7e 100644
+--- a/chromium/config/Chromium/mac/arm64/config_components.h
++++ b/chromium/config/Chromium/mac/arm64/config_components.h
+@@ -1716,7 +1716,7 @@
+ #define CONFIG_AMOVIE_FILTER 0
+ #define CONFIG_MOVIE_FILTER 0
+ #define CONFIG_AA_DEMUXER 0
+-#define CONFIG_AAC_DEMUXER 0
++#define CONFIG_AAC_DEMUXER 1
+ #define CONFIG_AAX_DEMUXER 0
+ #define CONFIG_AC3_DEMUXER 0
+ #define CONFIG_AC4_DEMUXER 0
+diff --git a/chromium/config/Chromium/mac/arm64/libavformat/demuxer_list.c b/chromium/config/Chromium/mac/arm64/libavformat/demuxer_list.c
+index 570a644..29f1f59 100644
+--- a/chromium/config/Chromium/mac/arm64/libavformat/demuxer_list.c
++++ b/chromium/config/Chromium/mac/arm64/libavformat/demuxer_list.c
+@@ -1,4 +1,5 @@
+ static const FFInputFormat * const demuxer_list[] = {
++    &ff_aac_demuxer,
+     &ff_flac_demuxer,
+     &ff_matroska_demuxer,
+     &ff_mov_demuxer,
+diff --git a/chromium/config/Chromium/mac/x64/config_components.h b/chromium/config/Chromium/mac/x64/config_components.h
+index 892b8df..49faf7e 100644
+--- a/chromium/config/Chromium/mac/x64/config_components.h
++++ b/chromium/config/Chromium/mac/x64/config_components.h
+@@ -1716,7 +1716,7 @@
+ #define CONFIG_AMOVIE_FILTER 0
+ #define CONFIG_MOVIE_FILTER 0
+ #define CONFIG_AA_DEMUXER 0
+-#define CONFIG_AAC_DEMUXER 0
++#define CONFIG_AAC_DEMUXER 1
+ #define CONFIG_AAX_DEMUXER 0
+ #define CONFIG_AC3_DEMUXER 0
+ #define CONFIG_AC4_DEMUXER 0
+diff --git a/chromium/config/Chromium/mac/x64/libavformat/demuxer_list.c b/chromium/config/Chromium/mac/x64/libavformat/demuxer_list.c
+index 570a644..29f1f59 100644
+--- a/chromium/config/Chromium/mac/x64/libavformat/demuxer_list.c
++++ b/chromium/config/Chromium/mac/x64/libavformat/demuxer_list.c
+@@ -1,4 +1,5 @@
+ static const FFInputFormat * const demuxer_list[] = {
++    &ff_aac_demuxer,
+     &ff_flac_demuxer,
+     &ff_matroska_demuxer,
+     &ff_mov_demuxer,
+diff --git a/chromium/config/Chromium/win/x64/config_components.h b/chromium/config/Chromium/win/x64/config_components.h
+index 892b8df..49faf7e 100644
+--- a/chromium/config/Chromium/win/x64/config_components.h
++++ b/chromium/config/Chromium/win/x64/config_components.h
+@@ -1716,7 +1716,7 @@
+ #define CONFIG_AMOVIE_FILTER 0
+ #define CONFIG_MOVIE_FILTER 0
+ #define CONFIG_AA_DEMUXER 0
+-#define CONFIG_AAC_DEMUXER 0
++#define CONFIG_AAC_DEMUXER 1
+ #define CONFIG_AAX_DEMUXER 0
+ #define CONFIG_AC3_DEMUXER 0
+ #define CONFIG_AC4_DEMUXER 0
+diff --git a/chromium/config/Chromium/win/x64/libavformat/demuxer_list.c b/chromium/config/Chromium/win/x64/libavformat/demuxer_list.c
+index 570a644..29f1f59 100644
+--- a/chromium/config/Chromium/win/x64/libavformat/demuxer_list.c
++++ b/chromium/config/Chromium/win/x64/libavformat/demuxer_list.c
+@@ -1,4 +1,5 @@
+ static const FFInputFormat * const demuxer_list[] = {
++    &ff_aac_demuxer,
+     &ff_flac_demuxer,
+     &ff_matroska_demuxer,
+     &ff_mov_demuxer,
+diff --git a/ffmpeg_generated.gni b/ffmpeg_generated.gni
+index ba2c2b2..f182213 100644
+--- a/ffmpeg_generated.gni
++++ b/ffmpeg_generated.gni
+@@ -613,3 +613,12 @@ if ((is_android && (current_cpu == "arm64" || current_cpu == "arm64e")) ||
+     (is_android && current_cpu == "x86")) {
+   ffmpeg_c_sources += [ "compat/strtod.c" ]
+ }
++
++# Arti: reads .aac files. The operating system decodes them.
++if (ffmpeg_branding != "Chrome") {
++  ffmpeg_c_sources += [
++    "libavformat/apetag.c",
++    "libavformat/autorename_libavformat_aacdec.c",
++    "libavformat/img2.c",
++  ]
++}
+diff --git a/libavformat/aacdec.c b/libavformat/aacdec.c
+index 7968e52..c1d16cf 100644
+--- a/libavformat/aacdec.c
++++ b/libavformat/aacdec.c
+@@ -22,6 +22,7 @@
+ 
+ #include "libavutil/avassert.h"
+ #include "libavutil/intreadwrite.h"
++#include "libavutil/mem.h"
+ #include "avformat.h"
+ #include "avio_internal.h"
+ #include "demux.h"
+@@ -104,6 +105,68 @@ static int adts_aac_resync(AVFormatContext *s)
+     return 0;
+ }
+ 
++// Arti: FFmpeg gets the format of a stream from its decoder, and there is none
++// here. So take it from the ADTS header, and put out AAC without that header.
++static int adts_read_format(AVFormatContext *s, AVStream *st)
++{
++    static const int rates[] = { 96000, 88200, 64000, 48000, 44100, 32000, 24000,
++                                 22050, 16000, 12000, 11025, 8000, 7350 };
++    AVCodecParameters *par = st->codecpar;
++    const int64_t pos = avio_tell(s->pb);
++    uint8_t h[ADTS_HEADER_SIZE];
++    int type, rate, channels, i;
++    uint32_t config;
++
++    if (avio_read(s->pb, h, sizeof(h)) != sizeof(h))
++        return AVERROR_INVALIDDATA;
++    type     = (h[2] >> 6) + 1;
++    rate     = (h[2] >> 2) & 15;
++    channels = (h[2] & 1) << 2 | h[3] >> 6;
++    if (rate >= FF_ARRAY_ELEMS(rates) || !channels) {
++        avio_seek(s->pb, pos, SEEK_SET);
++        return AVERROR_PATCHWELCOME;
++    }
++
++    if ((par->extradata = av_mallocz(4 + AV_INPUT_BUFFER_PADDING_SIZE)) == NULL)
++        return AVERROR(ENOMEM);
++    par->sample_rate = rates[rate];
++    par->frame_size  = 1024;
++    if (type == 2 && rate >= 6 && rate <= 11) {
++        // ADTS cannot tell that it is HE-AAC, which nearly all files with a low
++        // sample rate are. A decoder that expects HE-AAC also plays AAC-LC.
++        config = 5u << 27 | (uint32_t)rate << 23 | channels << 19 |
++                 (rate - 3) << 15 | type << 10;
++        par->extradata_size = 4;
++        par->sample_rate   *= 2;
++        par->frame_size    *= 2;
++    } else {
++        config = (uint32_t)type << 27 | (uint32_t)rate << 23 | channels << 19;
++        par->extradata_size = 2;
++        par->profile        = type - 1;
++    }
++    AV_WB32(par->extradata, config);
++    av_channel_layout_default(&par->ch_layout, channels == 7 ? 8 : channels);
++
++    // The duration is estimated from the bit rate.
++    if (s->pb->seekable & AVIO_SEEKABLE_NORMAL) {
++        int64_t bytes = 0;
++        for (i = 0; i < 100; i++) {
++            const int size = (AV_RB32(h + 3) >> 13) & 0x1FFF;
++            if (AV_RB16(h) >> 4 != 0xFFF || size < ADTS_HEADER_SIZE)
++                break;
++            bytes += size;
++            if (avio_skip(s->pb, size - ADTS_HEADER_SIZE) < 0 ||
++                avio_read(s->pb, h, sizeof(h)) != sizeof(h)) {
++                i++;
++                break;
++            }
++        }
++        if (i)
++            par->bit_rate = bytes * 8 * par->sample_rate / (i * (int64_t)par->frame_size);
++    }
++    return avio_seek(s->pb, pos, SEEK_SET) < 0 ? AVERROR_INVALIDDATA : 0;
++}
++
+ static int adts_aac_read_header(AVFormatContext *s)
+ {
+     AVStream *st;
+@@ -115,7 +178,7 @@ static int adts_aac_read_header(AVFormatContext *s)
+ 
+     st->codecpar->codec_type = AVMEDIA_TYPE_AUDIO;
+     st->codecpar->codec_id   = AV_CODEC_ID_AAC;
+-    ffstream(st)->need_parsing = AVSTREAM_PARSE_FULL_RAW;
++    ffstream(st)->need_parsing = AVSTREAM_PARSE_NONE;
+ 
+     ff_id3v1_read(s);
+     if ((s->pb->seekable & AVIO_SEEKABLE_NORMAL) &&
+@@ -126,6 +189,9 @@ static int adts_aac_read_header(AVFormatContext *s)
+     }
+ 
+     ret = adts_aac_resync(s);
++    if (ret < 0)
++        return ret;
++    ret = adts_read_format(s, st);
+     if (ret < 0)
+         return ret;
+ 
+@@ -201,8 +267,18 @@ retry:
+         return AVERROR_INVALIDDATA;
+ 
+     ret = av_append_packet(s->pb, pkt, fsize - pkt->size);
++    if (ret < 0)
++        return ret;
+ 
+-    return ret;
++    fsize = pkt->data[1] & 1 ? ADTS_HEADER_SIZE : ADTS_HEADER_SIZE + 2;
++    if (pkt->size <= fsize) {
++        av_packet_unref(pkt);
++        goto retry;
++    }
++    pkt->data += fsize;
++    pkt->size -= fsize;
++    pkt->flags |= AV_PKT_FLAG_KEY;
++    return 0;
+ }
+ 
+ const FFInputFormat ff_aac_demuxer = {

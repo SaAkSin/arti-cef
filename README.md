@@ -28,6 +28,8 @@ scripts/cef.sh ~/work/build               # 리눅스: 실행 파일이 있는 �
 
 배포하는 프로그램에는 스크립트가 넣은 `LICENSE-CEF.txt`와 `CREDITS-CEF.html`을 남겨 두세요.
 
+공식 CEF에는 H.264와 AAC 디코더가 없어서 나오지 않는 동영상이 많습니다. 운영체제의 디코더로 재생하는 CEF는 [engine](engine/README.md)의 방법으로 직접 빌드합니다.
+
 ### 다른 Mac용으로 묶기
 
 다른 CPU를 대상으로 교차 빌드했다면 아래처럼 새 앱에 본체와 같은 CPU의 보조 프로그램과 CEF를 넣습니다. `CEF_MAC_TARGET`에는 `arm64` 또는 `x86_64`를 지정합니다. macOS에서만 사용할 수 있습니다.
