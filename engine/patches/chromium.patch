@@ -594,6 +594,21 @@ index d7ca1c3..af6ba81 100644
    bool open_success = reader->Open();
    base::UmaHistogramBoolean("Media.ContentAudioDecoder.CreateReaderSuccess",
                              open_success);
+diff --git a/content/renderer/media/render_media_client.cc b/content/renderer/media/render_media_client.cc
+index f53f8ef..b2dd05f 100644
+--- a/content/renderer/media/render_media_client.cc
++++ b/content/renderer/media/render_media_client.cc
+@@ -349,7 +349,10 @@ void RenderMediaClient::SetGpuFeatureInfoInternal(
+     if (gpu_feature_info
+             .status_values[gpu::GPU_FEATURE_TYPE_ACCELERATED_VIDEO_DECODE] !=
+         gpu::kGpuFeatureStatusEnabled) {
++#if !BUILDFLAG(IS_WIN)
++      // Arti: Windows also has software decoders, which the GPU process lists.
+       media::UpdateDefaultDecoderSupportedVideoProfiles({});
++#endif
+     }
+     if (gpu_feature_info
+             .status_values[gpu::GPU_FEATURE_TYPE_ACCELERATED_VIDEO_ENCODE] !=
 diff --git a/content/renderer/media/sync_audio_decoder.cc b/content/renderer/media/sync_audio_decoder.cc
 new file mode 100644
 index 0000000..858e2d9
@@ -1145,6 +1160,74 @@ index efc7246..c3c69f9 100644
      case VideoCodec::kVP8:
        return IsDecoderBuiltInVideoCodec(type.codec)
                   ? true
+diff --git a/media/base/win/media_foundation_package_runtime_locator.cc b/media/base/win/media_foundation_package_runtime_locator.cc
+index dd2c4fd..4b515ef 100644
+--- a/media/base/win/media_foundation_package_runtime_locator.cc
++++ b/media/base/win/media_foundation_package_runtime_locator.cc
+@@ -45,6 +45,7 @@ constexpr wchar_t kMfPackageFamilyName_EAC3[] =
+     L"DolbyLaboratories.DolbyDigitalPlusDecoderOEM_rz1tebttyb220";
+ constexpr wchar_t kMfLibraryName_AC4[] = L"DolbyAc4DecMft.dll";
+ constexpr wchar_t kMfLibraryName_EAC3[] = L"DolbyDDPDecMft.dll";
++constexpr wchar_t kMfLibraryName_HEVC[] = L"hevcdecoder_store.dll";
+ 
+ constexpr char kMediaFoundationPackageDecoderUmaPrefixName[] =
+     "Media.MediaFoundationPackageDecoder.";
+@@ -111,6 +112,8 @@ std::wstring GetMfCodecPackageLibraryName(
+       return kMfLibraryName_AC4;
+     case MediaFoundationCodecPackage::kEAC3:
+       return kMfLibraryName_EAC3;
++    case MediaFoundationCodecPackage::kHEVC:
++      return kMfLibraryName_HEVC;
+     default:
+       return L"";
+   }
+@@ -267,6 +270,11 @@ bool LoadMediaFoundationPackageDecoder(AudioCodec codec) {
+              : false;
+ }
+ 
++bool LoadMediaFoundationHevcPackageDecoder() {
++  return MediaFoundationPackageRuntimeLocator::GetInstance().LoadModule(
++      MediaFoundationCodecPackage::kHEVC);
++}
++
+ bool FindMediaFoundationPackageDecoder(AudioCodec codec) {
+   auto codec_package = AudioCodecToMediaFoundationCodecPackage(codec);
+   return codec_package.has_value()
+diff --git a/media/base/win/media_foundation_package_runtime_locator.h b/media/base/win/media_foundation_package_runtime_locator.h
+index b55589d..9ad8595 100644
+--- a/media/base/win/media_foundation_package_runtime_locator.h
++++ b/media/base/win/media_foundation_package_runtime_locator.h
+@@ -13,6 +13,9 @@ namespace media {
+ MEDIA_EXPORT bool LoadMediaFoundationPackageDecoder(AudioCodec codec);
+ MEDIA_EXPORT bool FindMediaFoundationPackageDecoder(AudioCodec codec);
+ 
++// Arti: for the software decoder in media_foundation_video_decoder.h.
++MEDIA_EXPORT bool LoadMediaFoundationHevcPackageDecoder();
++
+ // Reports the status of Media Foundation package decoders for UMA. This is used
+ // to understand the availability of Media Foundation package decoders on user
+ // devices.
+diff --git a/media/base/win/mf_initializer.cc b/media/base/win/mf_initializer.cc
+index d778f0a..b882d51 100644
+--- a/media/base/win/mf_initializer.cc
++++ b/media/base/win/mf_initializer.cc
+@@ -160,7 +160,15 @@ bool PreSandboxMediaFoundationInitialization() {
+       ::CreateMutex(/*lpMutexAttributes=*/nullptr, /*bInitialOwner=*/false,
+                     L"mfx_d3d_mutex"));
+ 
+-  return LoadMediaFoundationLibraries();
++  if (!LoadMediaFoundationLibraries()) {
++    return false;
++  }
++
++  // Arti: the software video decoders, which the sandbox may not let in later.
++  // Without them, only the hardware decodes.
++  base::LoadSystemLibrary(L"msmpeg2vdec.dll");
++  media::LoadMediaFoundationHevcPackageDecoder();
++  return true;
+ }
+ 
+ }  // namespace media
 diff --git a/media/ffmpeg/ffmpeg_common.cc b/media/ffmpeg/ffmpeg_common.cc
 index e4c4430..e7b1a86 100644
 --- a/media/ffmpeg/ffmpeg_common.cc
@@ -1178,7 +1261,7 @@ index e4c4430..e7b1a86 100644
  }
  
 diff --git a/media/filters/BUILD.gn b/media/filters/BUILD.gn
-index cda49de..2e98c62 100644
+index cda49de..8236f4b 100644
 --- a/media/filters/BUILD.gn
 +++ b/media/filters/BUILD.gn
 @@ -132,6 +132,13 @@ source_set("filters") {
@@ -1195,6 +1278,15 @@ index cda49de..2e98c62 100644
    if (proprietary_codecs) {
      sources += [
        "h264_to_annex_b_bitstream_converter.cc",
+@@ -275,6 +282,8 @@ source_set("filters") {
+     sources += [
+       "win/media_foundation_audio_decoder.cc",
+       "win/media_foundation_audio_decoder.h",
++      "win/media_foundation_video_decoder.cc",
++      "win/media_foundation_video_decoder.h",
+     ]
+     deps += [ "//media/base/win:media_foundation_util" ]
+     if (enable_platform_dts_audio) {
 diff --git a/media/filters/audio_file_reader.cc b/media/filters/audio_file_reader.cc
 index 417eca7..cf31d81 100644
 --- a/media/filters/audio_file_reader.cc
@@ -1263,10 +1355,10 @@ index 99e6f50..20c39fe 100644
  
 diff --git a/media/filters/fdk_aac_audio_decoder.cc b/media/filters/fdk_aac_audio_decoder.cc
 new file mode 100644
-index 0000000..1bb3f07
+index 0000000..9824b3e
 --- /dev/null
 +++ b/media/filters/fdk_aac_audio_decoder.cc
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,288 @@
 +// Copyright 2027 The Chromium Embedded Framework Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -1276,6 +1368,7 @@ index 0000000..1bb3f07
 +#include <array>
 +#include <utility>
 +
++#include "base/compiler_specific.h"
 +#include "base/functional/bind.h"
 +#include "base/functional/callback_helpers.h"
 +#include "base/task/bind_post_task.h"
@@ -1289,6 +1382,9 @@ index 0000000..1bb3f07
 +#include "media/base/fdk_aac_library.h"
 +#include "media/base/media_log.h"
 +#include "media/base/timestamp_constants.h"
++
++// CFI cannot check functions that dlsym() has found, so the methods that call
++// the library are marked with DISABLE_CFI_DLSYM.
 +
 +namespace media {
 +
@@ -1415,6 +1511,7 @@ index 0000000..1bb3f07
 +  return false;
 +}
 +
++DISABLE_CFI_DLSYM
 +bool FdkAacAudioDecoder::OpenDecoder() {
 +  CloseDecoder();
 +  discard_helper_.reset();
@@ -1442,6 +1539,7 @@ index 0000000..1bb3f07
 +  return true;
 +}
 +
++DISABLE_CFI_DLSYM
 +void FdkAacAudioDecoder::CloseDecoder() {
 +  if (decoder_) {
 +    FdkAacLibrary::Get()->close(decoder_);
@@ -1449,6 +1547,7 @@ index 0000000..1bb3f07
 +  }
 +}
 +
++DISABLE_CFI_DLSYM
 +void FdkAacAudioDecoder::DecodeFrame(const DecoderBuffer& buffer) {
 +  const auto* fdk = FdkAacLibrary::Get();
 +  const auto frame = StripAdtsHeader(base::span(buffer));
@@ -1842,10 +1941,25 @@ index b50c0ca..3c0ffdd 100644
    OutputCB output_cb_;
  
 diff --git a/media/filters/win/media_foundation_audio_decoder.cc b/media/filters/win/media_foundation_audio_decoder.cc
-index ed9529f..7bfc73e 100644
+index ed9529f..c78d1b3 100644
 --- a/media/filters/win/media_foundation_audio_decoder.cc
 +++ b/media/filters/win/media_foundation_audio_decoder.cc
-@@ -100,7 +100,9 @@ std::optional<MFT_REGISTER_TYPE_INFO> GetTypeInfo(
+@@ -66,6 +66,14 @@ bool CodecSupportsFormat(const AudioDecoderConfig& config,
+     return true;
+   }
+ 
++  // Arti: HE-AAC v2 is stereo made from one channel. The sample rate may
++  // already be the final one, so only the channels are off.
++  if (config.codec() == AudioCodec::kAAC && config.channels() == 1 &&
++      format.nChannels == 2 &&
++      config.samples_per_second() == static_cast<int>(format.nSamplesPerSec)) {
++    return true;
++  }
++
+   // For AC3/EAC3, we expect channel config changes, no need to compare channels
+   // here.
+   if ((config.codec() == AudioCodec::kAC3 ||
+@@ -100,7 +108,9 @@ std::optional<MFT_REGISTER_TYPE_INFO> GetTypeInfo(
  #endif
  #if BUILDFLAG(USE_PROPRIETARY_CODECS)
      case AudioCodec::kAAC:
@@ -1856,6 +1970,691 @@ index ed9529f..7bfc73e 100644
            base::win::GetVersion() >= base::win::Version::WIN11_22H2) {
          return MFT_REGISTER_TYPE_INFO{MFMediaType_Audio, MFAudioFormat_AAC};
        }
+@@ -174,6 +184,37 @@ MediaFoundationAudioDecoder::Create() {
+              : nullptr;
+ }
+ 
++#if BUILDFLAG(ENABLE_PLATFORM_AC3_EAC3_AUDIO)
++// static
++bool MediaFoundationAudioDecoder::HasDolbyDecoder(AudioCodec codec) {
++  if (!InitializeMediaFoundation()) {
++    return false;
++  }
++  const MFT_REGISTER_TYPE_INFO input = {
++      MFMediaType_Audio, codec == AudioCodec::kEAC3 ? MFAudioFormat_Dolby_DDPlus
++                                                    : MFAudioFormat_Dolby_AC3};
++  base::win::ScopedCoMem<IMFActivate*> activates;
++  UINT32 count = 0;
++  if (FAILED(MFTEnumEx(MFT_CATEGORY_AUDIO_DECODER,
++                       MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_LOCALMFT |
++                           MFT_ENUM_FLAG_SORTANDFILTER,
++                       &input, nullptr, &activates, &count)) ||
++      count == 0) {
++    return false;
++  }
++  // CreateDecoder() takes the first one too.
++  Microsoft::WRL::ComPtr<IMFTransform> transform;
++  const HRESULT hr =
++      UNSAFE_BUFFERS(activates.get()[0])->ActivateObject(IID_PPV_ARGS(&transform));
++  // SAFETY: MFTEnumEx() returns `count` pointers.
++  for (IMFActivate* activate :
++       UNSAFE_BUFFERS(base::span(activates.get(), count))) {
++    activate->Release();
++  }
++  return SUCCEEDED(hr);
++}
++#endif  // BUILDFLAG(ENABLE_PLATFORM_AC3_EAC3_AUDIO)
++
+ MediaFoundationAudioDecoder::MediaFoundationAudioDecoder() = default;
+ 
+ MediaFoundationAudioDecoder::~MediaFoundationAudioDecoder() = default;
+diff --git a/media/filters/win/media_foundation_audio_decoder.h b/media/filters/win/media_foundation_audio_decoder.h
+index 5cff3a4..3093358 100644
+--- a/media/filters/win/media_foundation_audio_decoder.h
++++ b/media/filters/win/media_foundation_audio_decoder.h
+@@ -19,6 +19,7 @@
+ #include "media/base/demuxer_stream.h"
+ #include "media/base/media_export.h"
+ #include "media/base/media_log.h"
++#include "media/media_buildflags.h"
+ 
+ namespace media {
+ class AudioBufferMemoryPool;
+@@ -31,6 +32,11 @@ class MEDIA_EXPORT MediaFoundationAudioDecoder : public AudioDecoder {
+   // returns nullptr if not.
+   static std::unique_ptr<MediaFoundationAudioDecoder> Create();
+ 
++#if BUILDFLAG(ENABLE_PLATFORM_AC3_EAC3_AUDIO)
++  // Arti: tells whether Windows has a decoder for AC-3 or E-AC-3 that starts.
++  static bool HasDolbyDecoder(AudioCodec codec);
++#endif
++
+   MediaFoundationAudioDecoder();
+ 
+   MediaFoundationAudioDecoder(const MediaFoundationAudioDecoder&) = delete;
+diff --git a/media/filters/win/media_foundation_video_decoder.cc b/media/filters/win/media_foundation_video_decoder.cc
+new file mode 100644
+index 0000000..bc91a86
+--- /dev/null
++++ b/media/filters/win/media_foundation_video_decoder.cc
+@@ -0,0 +1,529 @@
++// Arti: the software video decoders of Windows, for computers where the GPU
++// does not decode, such as virtual machines and remote desktops.
++
++#include "media/filters/win/media_foundation_video_decoder.h"
++
++#include <combaseapi.h>
++#include <mfapi.h>
++#include <mferror.h>
++#include <mfobjects.h>
++
++#include <utility>
++#include <vector>
++
++#include "base/compiler_specific.h"
++#include "base/containers/span.h"
++#include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
++#include "base/logging.h"
++#include "base/memory/raw_span.h"
++#include "base/memory/read_only_shared_memory_region.h"
++#include "base/no_destructor.h"
++#include "base/numerics/checked_math.h"
++#include "base/numerics/safe_conversions.h"
++#include "base/win/scoped_co_mem.h"
++#include "media/base/decoder_buffer.h"
++#include "media/base/video_aspect_ratio.h"
++#include "media/base/video_frame.h"
++#include "media/base/win/mf_helpers.h"
++#include "media/base/win/mf_initializer.h"
++#include "third_party/libyuv/include/libyuv/convert.h"
++
++namespace media {
++
++namespace {
++
++// The H.264 decoder of Windows goes up to level 5.1.
++constexpr gfx::Size kMinSize(48, 48);
++constexpr gfx::Size kMaxH264Size(4096, 2304);
++constexpr gfx::Size kMaxHevcSize(8192, 4320);
++
++// The decoder runs on the thread pool, whose threads may not have COM yet.
++void EnsureCom() {
++  static const HRESULT result = [] {
++    CO_MTA_USAGE_COOKIE cookie;
++    return ::CoIncrementMTAUsage(&cookie);
++  }();
++  LOG_IF(ERROR, FAILED(result)) << "CoIncrementMTAUsage: " << PrintHr(result);
++}
++
++HRESULT CreateDecoder(VideoCodec codec,
++                      Microsoft::WRL::ComPtr<IMFTransform>* transform) {
++  if (!InitializeMediaFoundation()) {
++    return MF_E_PLATFORM_NOT_INITIALIZED;
++  }
++  EnsureCom();
++
++  const MFT_REGISTER_TYPE_INFO input = {MFMediaType_Video,
++                                        VideoCodecToMFSubtype(codec)};
++  base::win::ScopedCoMem<IMFActivate*> activates;
++  UINT32 count = 0;
++  HRESULT hr = ::MFTEnumEx(MFT_CATEGORY_VIDEO_DECODER,
++                           MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_LOCALMFT |
++                               MFT_ENUM_FLAG_SORTANDFILTER,
++                           &input, nullptr, &activates, &count);
++  if (FAILED(hr)) {
++    return hr;
++  }
++  hr = MF_E_TOPO_CODEC_NOT_FOUND;
++  // SAFETY: MFTEnumEx() returns `count` pointers.
++  for (IMFActivate* activate :
++       UNSAFE_BUFFERS(base::span(activates.get(), count))) {
++    if (FAILED(hr)) {
++      hr = activate->ActivateObject(IID_PPV_ARGS(transform->GetAddressOf()));
++    }
++    activate->Release();
++  }
++  return hr;
++}
++
++// Gives access to the bytes of a buffer, with the stride they really have.
++class ScopedBufferLock {
++ public:
++  ScopedBufferLock(IMFMediaBuffer* buffer, uint32_t default_stride)
++      : buffer_(buffer) {
++    BYTE* first_row = nullptr;
++    BYTE* start = nullptr;
++    LONG pitch = 0;
++    DWORD length = 0;
++    if (SUCCEEDED(buffer_.As(&buffer_2d_)) &&
++        SUCCEEDED(buffer_2d_->Lock2DSize(MF2DBuffer_LockFlags_Read, &first_row,
++                                         &pitch, &start, &length))) {
++      // A negative pitch means bottom-up, which YUV never is.
++      if (pitch > 0 && first_row == start) {
++        stride_ = pitch;
++        // SAFETY: Lock2DSize() gives the length of the whole buffer.
++        data_ = UNSAFE_BUFFERS(base::span(start, length));
++      }
++      return;
++    }
++    buffer_2d_.Reset();
++    if (SUCCEEDED(buffer_->Lock(&start, nullptr, &length))) {
++      locked_ = true;
++      stride_ = default_stride;
++      // SAFETY: Lock() gives the length of the valid data.
++      data_ = UNSAFE_BUFFERS(base::span(start, length));
++    }
++  }
++  ScopedBufferLock(const ScopedBufferLock&) = delete;
++  ScopedBufferLock& operator=(const ScopedBufferLock&) = delete;
++  ~ScopedBufferLock() {
++    if (buffer_2d_) {
++      buffer_2d_->Unlock2D();
++    } else if (locked_) {
++      buffer_->Unlock();
++    }
++  }
++
++  base::span<const uint8_t> data() const { return data_; }
++  size_t stride() const { return stride_; }
++
++ private:
++  Microsoft::WRL::ComPtr<IMFMediaBuffer> buffer_;
++  Microsoft::WRL::ComPtr<IMF2DBuffer2> buffer_2d_;
++  bool locked_ = false;
++  base::raw_span<const uint8_t> data_;
++  size_t stride_ = 0;
++};
++
++class OffloadedMediaFoundationVideoDecoder final
++    : public OffloadingVideoDecoder {
++ public:
++  OffloadedMediaFoundationVideoDecoder()
++      : OffloadingVideoDecoder(
++            /*min_offloading_width=*/0,
++            std::vector<VideoCodec>{VideoCodec::kH264, VideoCodec::kHEVC},
++            std::make_unique<MediaFoundationVideoDecoder>()) {}
++
++  bool IsPlatformDecoder() const final { return true; }
++
++  // Media Foundation wants Annex B.
++  bool NeedsBitstreamConversion() const final { return true; }
++};
++
++}  // namespace
++
++// static
++SupportedVideoDecoderConfigs
++MediaFoundationVideoDecoder::GetSupportedConfigs() {
++  static const base::NoDestructor<SupportedVideoDecoderConfigs> configs([] {
++    SupportedVideoDecoderConfigs result;
++    auto add = [&result](VideoCodecProfile min, VideoCodecProfile max,
++                         const gfx::Size& max_size) {
++      result.emplace_back(min, max, kMinSize, max_size,
++                          /*allow_encrypted=*/false,
++                          /*require_encrypted=*/false);
++    };
++    Microsoft::WRL::ComPtr<IMFTransform> transform;
++    if (SUCCEEDED(CreateDecoder(VideoCodec::kH264, &transform))) {
++      add(H264PROFILE_BASELINE, H264PROFILE_HIGH, kMaxH264Size);
++    }
++    transform.Reset();
++    if (SUCCEEDED(CreateDecoder(VideoCodec::kHEVC, &transform))) {
++      add(HEVCPROFILE_MAIN, HEVCPROFILE_MAIN10, kMaxHevcSize);
++      add(HEVCPROFILE_MAIN_STILL_PICTURE, HEVCPROFILE_MAIN_STILL_PICTURE,
++          kMaxHevcSize);
++    }
++    return result;
++  }());
++  return *configs;
++}
++
++// static
++std::unique_ptr<VideoDecoder> MediaFoundationVideoDecoder::Create() {
++  return std::make_unique<OffloadedMediaFoundationVideoDecoder>();
++}
++
++MediaFoundationVideoDecoder::MediaFoundationVideoDecoder() {
++  DETACH_FROM_SEQUENCE(sequence_checker_);
++}
++
++MediaFoundationVideoDecoder::~MediaFoundationVideoDecoder() {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++}
++
++VideoDecoderType MediaFoundationVideoDecoder::GetDecoderType() const {
++  // The types are also in the metrics of Chromium, so this has none.
++  return VideoDecoderType::kUnknown;
++}
++
++bool MediaFoundationVideoDecoder::IsPlatformDecoder() const {
++  return true;
++}
++
++void MediaFoundationVideoDecoder::Initialize(const VideoDecoderConfig& config,
++                                             bool low_delay,
++                                             CdmContext* cdm_context,
++                                             InitCB init_cb,
++                                             const OutputCB& output_cb,
++                                             const WaitingCB& waiting_cb) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  transform_.Reset();
++  failed_ = false;
++
++  if (config.is_encrypted()) {
++    std::move(init_cb).Run(DecoderStatus::Codes::kUnsupportedEncryptionMode);
++    return;
++  }
++  if (!IsVideoDecoderConfigSupported(GetSupportedConfigs(), config)) {
++    std::move(init_cb).Run(DecoderStatus::Codes::kUnsupportedConfig);
++    return;
++  }
++
++  config_ = config;
++  output_cb_ = output_cb;
++  const HRESULT hr = CreateTransform(low_delay);
++  if (FAILED(hr)) {
++    LOG(ERROR) << "Media Foundation video decoder: " << PrintHr(hr);
++    transform_.Reset();
++    std::move(init_cb).Run(DecoderStatus::Codes::kFailedToCreateDecoder);
++    return;
++  }
++  std::move(init_cb).Run(DecoderStatus::Codes::kOk);
++}
++
++void MediaFoundationVideoDecoder::Decode(scoped_refptr<DecoderBuffer> buffer,
++                                         DecodeCB decode_cb) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  if (!transform_ || failed_) {
++    std::move(decode_cb).Run(DecoderStatus::Codes::kFailed);
++    return;
++  }
++  const HRESULT hr =
++      buffer->end_of_stream() ? Flush() : DecodeBuffer(*buffer);
++  if (FAILED(hr)) {
++    LOG(ERROR) << "Media Foundation video decoder: " << PrintHr(hr);
++    failed_ = true;
++  }
++  std::move(decode_cb).Run(failed_ ? DecoderStatus::Codes::kFailed
++                                   : DecoderStatus::Codes::kOk);
++}
++
++void MediaFoundationVideoDecoder::Reset(base::OnceClosure closure) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  if (transform_) {
++    failed_ =
++        FAILED(transform_->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0));
++  }
++  std::move(closure).Run();
++}
++
++void MediaFoundationVideoDecoder::Detach() {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  transform_.Reset();
++  DETACH_FROM_SEQUENCE(sequence_checker_);
++}
++
++HRESULT MediaFoundationVideoDecoder::CreateTransform(bool low_delay) {
++  RETURN_IF_FAILED(CreateDecoder(config_.codec(), &transform_));
++
++  Microsoft::WRL::ComPtr<IMFAttributes> attributes;
++  if (low_delay && SUCCEEDED(transform_->GetAttributes(&attributes))) {
++    attributes->SetUINT32(MF_LOW_LATENCY, TRUE);
++  }
++
++  Microsoft::WRL::ComPtr<IMFMediaType> input_type;
++  RETURN_IF_FAILED(::MFCreateMediaType(&input_type));
++  RETURN_IF_FAILED(input_type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video));
++  RETURN_IF_FAILED(input_type->SetGUID(
++      MF_MT_SUBTYPE, VideoCodecToMFSubtype(config_.codec())));
++  RETURN_IF_FAILED(::MFSetAttributeSize(input_type.Get(), MF_MT_FRAME_SIZE,
++                                        config_.coded_size().width(),
++                                        config_.coded_size().height()));
++  RETURN_IF_FAILED(input_type->SetUINT32(
++      MF_MT_INTERLACE_MODE, MFVideoInterlace_MixedInterlaceOrProgressive));
++  RETURN_IF_FAILED(transform_->SetInputType(0, input_type.Get(), 0));
++
++  RETURN_IF_FAILED(ConfigureOutput());
++  RETURN_IF_FAILED(
++      transform_->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0));
++  return transform_->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
++}
++
++HRESULT MediaFoundationVideoDecoder::ConfigureOutput() {
++  // A 10-bit decoder may also offer NV12, which would lose the lower bits.
++  const bool want_high = config_.profile() == HEVCPROFILE_MAIN10;
++  Microsoft::WRL::ComPtr<IMFMediaType> chosen;
++  for (DWORD i = 0;; ++i) {
++    Microsoft::WRL::ComPtr<IMFMediaType> type;
++    GUID subtype;
++    if (FAILED(transform_->GetOutputAvailableType(0, i, &type)) ||
++        FAILED(type->GetGUID(MF_MT_SUBTYPE, &subtype))) {
++      break;
++    }
++    const bool high = subtype == MFVideoFormat_P010;
++    if (!high && subtype != MFVideoFormat_NV12) {
++      continue;
++    }
++    if (!chosen || high == want_high) {
++      chosen = type;
++      high_bit_depth_ = high;
++      if (high == want_high) {
++        break;
++      }
++    }
++  }
++  if (!chosen) {
++    return MF_E_INVALIDMEDIATYPE;
++  }
++  RETURN_IF_FAILED(transform_->SetOutputType(0, chosen.Get(), 0));
++
++  UINT32 width = 0;
++  UINT32 height = 0;
++  RETURN_IF_FAILED(
++      ::MFGetAttributeSize(chosen.Get(), MF_MT_FRAME_SIZE, &width, &height));
++  coded_size_ = gfx::Size(base::checked_cast<int>(width),
++                          base::checked_cast<int>(height));
++
++  UINT32 stride = 0;
++  if (FAILED(chosen->GetUINT32(MF_MT_DEFAULT_STRIDE, &stride)) ||
++      static_cast<INT32>(stride) <= 0) {
++    stride = width * (high_bit_depth_ ? 2 : 1);
++  }
++  stride_ = stride;
++
++  visible_rect_ = gfx::Rect(coded_size_);
++  MFVideoArea area = {};
++  if (SUCCEEDED(chosen->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE,
++                                reinterpret_cast<UINT8*>(&area), sizeof(area),
++                                nullptr))) {
++    const gfx::Rect rect(area.OffsetX.value, area.OffsetY.value, area.Area.cx,
++                         area.Area.cy);
++    if (!rect.IsEmpty() && visible_rect_.Contains(rect)) {
++      visible_rect_ = rect;
++    }
++  }
++  return S_OK;
++}
++
++HRESULT MediaFoundationVideoDecoder::DecodeBuffer(const DecoderBuffer& buffer) {
++  if (buffer.empty()) {
++    return S_OK;
++  }
++  Microsoft::WRL::ComPtr<IMFSample> sample =
++      CreateEmptySampleWithBuffer(base::checked_cast<uint32_t>(buffer.size()),
++                                  0);
++  if (!sample) {
++    return E_OUTOFMEMORY;
++  }
++  Microsoft::WRL::ComPtr<IMFMediaBuffer> media_buffer;
++  RETURN_IF_FAILED(sample->GetBufferByIndex(0, &media_buffer));
++  {
++    MediaBufferScopedPointer pointer(media_buffer.Get());
++    if (pointer.as_span().size() < buffer.size()) {
++      return E_OUTOFMEMORY;
++    }
++    pointer.as_span().copy_prefix_from(base::span(buffer));
++  }
++  RETURN_IF_FAILED(media_buffer->SetCurrentLength(
++      base::checked_cast<DWORD>(buffer.size())));
++  RETURN_IF_FAILED(
++      sample->SetSampleTime(TimeDeltaToMfTime(buffer.timestamp())));
++  if (buffer.duration().is_positive()) {
++    RETURN_IF_FAILED(
++        sample->SetSampleDuration(TimeDeltaToMfTime(buffer.duration())));
++  }
++  if (buffer.is_key_frame()) {
++    RETURN_IF_FAILED(sample->SetUINT32(MFSampleExtension_CleanPoint, TRUE));
++  }
++
++  HRESULT hr = transform_->ProcessInput(0, sample.Get(), 0);
++  if (hr == MF_E_NOTACCEPTING) {
++    RETURN_IF_FAILED(PumpOutput());
++    hr = transform_->ProcessInput(0, sample.Get(), 0);
++  }
++  RETURN_IF_FAILED(hr);
++  return PumpOutput();
++}
++
++HRESULT MediaFoundationVideoDecoder::Flush() {
++  RETURN_IF_FAILED(
++      transform_->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0));
++  RETURN_IF_FAILED(transform_->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0));
++  RETURN_IF_FAILED(PumpOutput());
++  return transform_->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
++}
++
++HRESULT MediaFoundationVideoDecoder::PumpOutput() {
++  // A format change may come twice at most before the next frame.
++  int format_changes = 0;
++  while (true) {
++    MFT_OUTPUT_STREAM_INFO info = {};
++    RETURN_IF_FAILED(transform_->GetOutputStreamInfo(0, &info));
++    const bool gives_samples =
++        info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES |
++                        MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES);
++
++    Microsoft::WRL::ComPtr<IMFSample> sample;
++    if (!gives_samples) {
++      sample = CreateEmptySampleWithBuffer(
++          info.cbSize, base::checked_cast<int>(info.cbAlignment));
++      if (!sample) {
++        return E_OUTOFMEMORY;
++      }
++    }
++
++    MFT_OUTPUT_DATA_BUFFER output = {};
++    output.pSample = sample.Get();
++    DWORD status = 0;
++    const HRESULT hr = transform_->ProcessOutput(0, 1, &output, &status);
++    if (output.pEvents) {
++      output.pEvents->Release();
++    }
++    if (gives_samples) {
++      sample.Attach(output.pSample);
++    }
++
++    if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) {
++      return S_OK;
++    }
++    if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
++      if (++format_changes > 2) {
++        return hr;
++      }
++      RETURN_IF_FAILED(ConfigureOutput());
++      continue;
++    }
++    RETURN_IF_FAILED(hr);
++    format_changes = 0;
++    if (sample && !(output.dwStatus & MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE)) {
++      RETURN_IF_FAILED(OutputSample(sample.Get()));
++    }
++  }
++}
++
++HRESULT MediaFoundationVideoDecoder::OutputSample(IMFSample* sample) {
++  MFTIME time = 0;
++  RETURN_IF_FAILED(sample->GetSampleTime(&time));
++  Microsoft::WRL::ComPtr<IMFMediaBuffer> buffer;
++  RETURN_IF_FAILED(sample->ConvertToContiguousBuffer(&buffer));
++  ScopedBufferLock lock(buffer.Get(), stride_);
++
++  // NV12 and P010: all rows of Y, and then half as many rows of UV. Chroma is
++  // shared by two columns and two rows, so the crop begins at an even place.
++  const size_t bytes = high_bit_depth_ ? 2 : 1;
++  const size_t left = visible_rect_.x() & ~1;
++  const size_t top = visible_rect_.y() & ~1;
++  const gfx::Size size((visible_rect_.width() + 1) & ~1,
++                       (visible_rect_.height() + 1) & ~1);
++  const size_t width = size.width();
++  const size_t height = size.height();
++  const size_t stride = lock.stride();
++  const size_t y_rows = coded_size_.height();
++  const base::CheckedNumeric<size_t> needed =
++      base::CheckMul(stride, y_rows + (y_rows + 1) / 2);
++  if (!needed.IsValid() || lock.data().size() < needed.ValueOrDie() ||
++      (left + width) * bytes > stride || top + height > y_rows) {
++    return MF_E_BUFFERTOOSMALL;
++  }
++  const auto source_y = lock.data().subspan(top * stride + left * bytes);
++  const auto source_uv =
++      lock.data().subspan((y_rows + top / 2) * stride + left * bytes);
++
++  const size_t y_stride = width * bytes;
++  const size_t uv_stride = y_stride / 2;
++  const base::CheckedNumeric<size_t> y_size = base::CheckMul(y_stride, height);
++  const base::CheckedNumeric<size_t> uv_size =
++      base::CheckMul(uv_stride, height / 2);
++  const base::CheckedNumeric<size_t> total = y_size + uv_size * 2;
++  if (!total.IsValid()) {
++    return E_OUTOFMEMORY;
++  }
++  base::MappedReadOnlyRegion memory =
++      base::ReadOnlySharedMemoryRegion::Create(total.ValueOrDie());
++  if (!memory.IsValid()) {
++    return E_OUTOFMEMORY;
++  }
++  auto [y, rest] = memory.mapping.GetMemoryAsSpan<uint8_t>().split_at(
++      y_size.ValueOrDie());
++  auto [u, tail] = rest.split_at(uv_size.ValueOrDie());
++  auto v = tail.first(uv_size.ValueOrDie());
++
++  int result;
++  if (high_bit_depth_) {
++    // The values are in the upper bits, and YUV420P10 wants them in the lower.
++    auto in16 = [](base::span<const uint8_t> s) {
++      return reinterpret_cast<const uint16_t*>(s.data());
++    };
++    auto out16 = [](base::span<uint8_t> s) {
++      return reinterpret_cast<uint16_t*>(s.data());
++    };
++    result = libyuv::P010ToI010(
++        in16(source_y), stride / 2, in16(source_uv), stride / 2, out16(y),
++        y_stride / 2, out16(u), uv_stride / 2, out16(v), uv_stride / 2, width,
++        height);
++  } else {
++    result = libyuv::NV12ToI420(source_y.data(), stride, source_uv.data(),
++                                stride, y.data(), y_stride, u.data(), uv_stride,
++                                v.data(), uv_stride, width, height);
++  }
++  if (result != 0) {
++    return E_FAIL;
++  }
++
++  const gfx::Rect visible_rect(visible_rect_.size());
++  scoped_refptr<VideoFrame> frame = VideoFrame::WrapExternalYuvData(
++      high_bit_depth_ ? PIXEL_FORMAT_YUV420P10 : PIXEL_FORMAT_I420, size,
++      visible_rect, config_.aspect_ratio().GetNaturalSize(visible_rect),
++      y_stride, uv_stride, uv_stride, y, u, v, MfTimeToTimeDelta(time));
++  if (!frame) {
++    return E_FAIL;
++  }
++  base::ReadOnlySharedMemoryMapping mapping = memory.region.Map();
++  if (!mapping.IsValid()) {
++    return E_OUTOFMEMORY;
++  }
++  // The frame points into the writable mapping, which must live as long.
++  frame->AddDestructionObserver(
++      base::DoNothingWithBoundArgs(std::move(memory.mapping)));
++  frame->BackWithOwnedSharedMemory(std::move(memory.region),
++                                   std::move(mapping));
++  frame->set_color_space(config_.color_space_info().ToGfxColorSpace());
++  frame->set_hdr_metadata(config_.hdr_metadata());
++  // This is not so, but MojoVideoDecoderService wants it of every decoder.
++  frame->metadata().power_efficient = true;
++  output_cb_.Run(std::move(frame));
++  return S_OK;
++}
++
++}  // namespace media
+diff --git a/media/filters/win/media_foundation_video_decoder.h b/media/filters/win/media_foundation_video_decoder.h
+new file mode 100644
+index 0000000..e5d3ee9
+--- /dev/null
++++ b/media/filters/win/media_foundation_video_decoder.h
+@@ -0,0 +1,82 @@
++// Arti: the software video decoders of Windows, for computers where the GPU
++// does not decode, such as virtual machines and remote desktops.
++
++#ifndef MEDIA_FILTERS_WIN_MEDIA_FOUNDATION_VIDEO_DECODER_H_
++#define MEDIA_FILTERS_WIN_MEDIA_FOUNDATION_VIDEO_DECODER_H_
++
++#include <mfidl.h>
++#include <stdint.h>
++#include <wrl/client.h>
++
++#include <memory>
++
++#include "base/functional/callback.h"
++#include "base/memory/scoped_refptr.h"
++#include "base/sequence_checker.h"
++#include "media/base/media_export.h"
++#include "media/base/supported_video_decoder_config.h"
++#include "media/base/video_decoder_config.h"
++#include "media/filters/offloading_video_decoder.h"
++#include "ui/gfx/geometry/rect.h"
++#include "ui/gfx/geometry/size.h"
++
++namespace media {
++
++// Decodes H.264 and HEVC with Media Foundation on the CPU. Puts out I420 or
++// YUV420P10 frames in shared memory.
++class MEDIA_EXPORT MediaFoundationVideoDecoder final
++    : public OffloadableVideoDecoder {
++ public:
++  // Lists the codecs that this Windows has a decoder for.
++  static SupportedVideoDecoderConfigs GetSupportedConfigs();
++
++  // The decoder blocks while it works, so it runs on a thread of its own.
++  static std::unique_ptr<VideoDecoder> Create();
++
++  MediaFoundationVideoDecoder();
++  MediaFoundationVideoDecoder(const MediaFoundationVideoDecoder&) = delete;
++  MediaFoundationVideoDecoder& operator=(const MediaFoundationVideoDecoder&) =
++      delete;
++  ~MediaFoundationVideoDecoder() final;
++
++  // OffloadableVideoDecoder implementation.
++  VideoDecoderType GetDecoderType() const final;
++  bool IsPlatformDecoder() const final;
++  void Initialize(const VideoDecoderConfig& config,
++                  bool low_delay,
++                  CdmContext* cdm_context,
++                  InitCB init_cb,
++                  const OutputCB& output_cb,
++                  const WaitingCB& waiting_cb) final;
++  void Decode(scoped_refptr<DecoderBuffer> buffer, DecodeCB decode_cb) final;
++  void Reset(base::OnceClosure closure) final;
++  void Detach() final;
++
++ private:
++  HRESULT CreateTransform(bool low_delay);
++  HRESULT ConfigureOutput();
++  HRESULT DecodeBuffer(const DecoderBuffer& buffer);
++  HRESULT Flush();
++
++  // Puts out all frames that are ready.
++  HRESULT PumpOutput();
++  HRESULT OutputSample(IMFSample* sample);
++
++  VideoDecoderConfig config_;
++  OutputCB output_cb_;
++  Microsoft::WRL::ComPtr<IMFTransform> transform_;
++
++  // The format of the output.
++  bool high_bit_depth_ = false;
++  gfx::Size coded_size_;
++  gfx::Rect visible_rect_;
++  uint32_t stride_ = 0;
++
++  bool failed_ = false;
++
++  SEQUENCE_CHECKER(sequence_checker_);
++};
++
++}  // namespace media
++
++#endif  // MEDIA_FILTERS_WIN_MEDIA_FOUNDATION_VIDEO_DECODER_H_
 diff --git a/media/gpu/nvdec/BUILD.gn b/media/gpu/nvdec/BUILD.gn
 new file mode 100644
 index 0000000..03f3092
@@ -2908,6 +3707,49 @@ index 0000000..e9924cd
 +interface NvdecService {
 +  GetMediaService(pending_receiver<MediaService> receiver);
 +};
+diff --git a/media/mojo/services/gpu_mojo_media_client.cc b/media/mojo/services/gpu_mojo_media_client.cc
+index a7cbacc..625c743 100644
+--- a/media/mojo/services/gpu_mojo_media_client.cc
++++ b/media/mojo/services/gpu_mojo_media_client.cc
+@@ -29,6 +29,10 @@
+ #include "media/mojo/mojom/video_decoder.mojom.h"
+ #include "media/video/video_decode_accelerator.h"
+ 
++#if BUILDFLAG(IS_WIN)
++#include "media/filters/win/media_foundation_video_decoder.h"
++#endif
++
+ namespace media {
+ 
+ namespace {
+@@ -157,7 +161,13 @@ GpuMojoMediaClient::GetSupportedVideoDecoderConfigs() {
+     // Only bother to query if accelerated video decoding is enabled.
+     // (RenderMediaClient does not know about GPU features before it asks.)
+     if (IsAcceleratedDecodingDisabled(gpu_preferences_, gpu_feature_info_)) {
++#if BUILDFLAG(IS_WIN)
++      // Arti: the software decoders of Windows need no GPU.
++      supported_config_cache_ =
++          MediaFoundationVideoDecoder::GetSupportedConfigs();
++#else
+       supported_config_cache_ = SupportedVideoDecoderConfigs();
++#endif
+     } else {
+       supported_config_cache_ = GetPlatformSupportedVideoDecoderConfigs();
+     }
+@@ -215,6 +225,13 @@ std::unique_ptr<VideoDecoder> GpuMojoMediaClient::CreateVideoDecoder(
+     RequestOverlayInfoCB request_overlay_info_cb,
+     const gfx::ColorSpace& target_color_space,
+     mojo::PendingRemote<mojom::VideoDecoder> oop_video_decoder) {
++#if BUILDFLAG(IS_WIN)
++  // Arti: the software decoders of Windows need no GPU.
++  if (IsAcceleratedDecodingDisabled(gpu_preferences_, gpu_feature_info_) ||
++      !command_buffer_id) {
++    return MediaFoundationVideoDecoder::Create();
++  }
++#endif
+   if (IsAcceleratedDecodingDisabled(gpu_preferences_, gpu_feature_info_)) {
+     return nullptr;
+   }
 diff --git a/media/mojo/services/gpu_mojo_media_client_mac.cc b/media/mojo/services/gpu_mojo_media_client_mac.cc
 index 1d1ec8a..a3bed83 100644
 --- a/media/mojo/services/gpu_mojo_media_client_mac.cc
@@ -2922,10 +3764,165 @@ index 1d1ec8a..a3bed83 100644
      audio_configs.emplace_back(AudioCodec::kAC3, AudioCodecProfile::kUnknown);
      audio_configs.emplace_back(AudioCodec::kEAC3, AudioCodecProfile::kUnknown);
 diff --git a/media/mojo/services/gpu_mojo_media_client_win.cc b/media/mojo/services/gpu_mojo_media_client_win.cc
-index 9716800..09618af 100644
+index 9716800..605d532 100644
 --- a/media/mojo/services/gpu_mojo_media_client_win.cc
 +++ b/media/mojo/services/gpu_mojo_media_client_win.cc
-@@ -106,6 +106,11 @@ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
+@@ -9,6 +9,9 @@
+ #include <wrl.h>
+ 
+ #include "base/files/file_util.h"
++#include "base/functional/bind.h"
++#include "base/logging.h"
++#include "base/memory/weak_ptr.h"
+ #include "base/path_service.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/task/single_thread_task_runner.h"
+@@ -21,10 +24,13 @@
+ #include "media/base/audio_decoder.h"
+ #include "media/base/media_switches.h"
+ #include "media/base/offloading_audio_encoder.h"
++#include "media/base/video_decoder.h"
++#include "media/base/video_decoder_config.h"
+ #include "media/base/win/media_foundation_package_runtime_locator.h"
+ #include "media/base/win/mf_feature_checks.h"
+ #include "media/base/win/mf_initializer.h"
+ #include "media/filters/win/media_foundation_audio_decoder.h"
++#include "media/filters/win/media_foundation_video_decoder.h"
+ #include "media/gpu/ipc/service/media_gpu_channel_manager.h"
+ #include "media/gpu/windows/d3d12_helpers.h"
+ #include "media/gpu/windows/d3d_video_decoder.h"
+@@ -32,6 +38,93 @@
+ 
+ namespace media {
+ 
++namespace {
++
++// Arti: decodes with the GPU, and with the software decoders of Windows what
++// the GPU does not take. D3DVideoDecoder lists H.264 on every computer, so only
++// its initialization tells whether it works.
++class HardwareOrSoftwareVideoDecoder final : public VideoDecoder {
++ public:
++  explicit HardwareOrSoftwareVideoDecoder(
++      std::unique_ptr<VideoDecoder> hardware)
++      : decoder_(std::move(hardware)), is_hardware_(!!decoder_) {
++    if (!decoder_) {
++      decoder_ = MediaFoundationVideoDecoder::Create();
++    }
++  }
++  ~HardwareOrSoftwareVideoDecoder() final = default;
++
++  VideoDecoderType GetDecoderType() const final {
++    return decoder_->GetDecoderType();
++  }
++  bool IsPlatformDecoder() const final { return true; }
++  bool NeedsBitstreamConversion() const final {
++    return decoder_->NeedsBitstreamConversion();
++  }
++  bool CanReadWithoutStalling() const final {
++    return decoder_->CanReadWithoutStalling();
++  }
++  int GetMaxDecodeRequests() const final {
++    return decoder_->GetMaxDecodeRequests();
++  }
++  bool FramesHoldExternalResources() const final {
++    return decoder_->FramesHoldExternalResources();
++  }
++
++  void Initialize(const VideoDecoderConfig& config,
++                  bool low_delay,
++                  CdmContext* cdm_context,
++                  InitCB init_cb,
++                  const OutputCB& output_cb,
++                  const WaitingCB& waiting_cb) final {
++    if (is_hardware_ && !config.is_encrypted() &&
++        IsVideoDecoderConfigSupported(
++            MediaFoundationVideoDecoder::GetSupportedConfigs(), config)) {
++      init_cb = base::BindOnce(
++          &HardwareOrSoftwareVideoDecoder::OnHardwareInitialized,
++          weak_factory_.GetWeakPtr(), config, low_delay, std::move(init_cb),
++          output_cb, waiting_cb);
++    }
++    decoder_->Initialize(config, low_delay, cdm_context, std::move(init_cb),
++                         output_cb, waiting_cb);
++  }
++  void Decode(scoped_refptr<DecoderBuffer> buffer, DecodeCB decode_cb) final {
++    decoder_->Decode(std::move(buffer), std::move(decode_cb));
++  }
++  void Reset(base::OnceClosure closure) final {
++    decoder_->Reset(std::move(closure));
++  }
++
++ private:
++  void OnHardwareInitialized(const VideoDecoderConfig& config,
++                             bool low_delay,
++                             InitCB init_cb,
++                             const OutputCB& output_cb,
++                             const WaitingCB& waiting_cb,
++                             DecoderStatus status) {
++    if (status.is_ok()) {
++      std::move(init_cb).Run(std::move(status));
++      return;
++    }
++    LOG(WARNING) << "The GPU does not decode "
++                 << config.AsHumanReadableString()
++                 << ", so a software decoder of Windows does.";
++    // The hardware decoder is still running this callback.
++    base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(
++        FROM_HERE, std::move(decoder_));
++    is_hardware_ = false;
++    decoder_ = MediaFoundationVideoDecoder::Create();
++    decoder_->Initialize(config, low_delay, /*cdm_context=*/nullptr,
++                         std::move(init_cb), output_cb, waiting_cb);
++  }
++
++  std::unique_ptr<VideoDecoder> decoder_;
++  bool is_hardware_;
++  base::WeakPtrFactory<HardwareOrSoftwareVideoDecoder> weak_factory_{this};
++};
++
++}  // namespace
++
+ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
+  public:
+   GpuMojoMediaClientWin(GpuMojoMediaClientTraits& traits)
+@@ -48,14 +141,15 @@ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
+  protected:
+   std::unique_ptr<VideoDecoder> CreatePlatformVideoDecoder(
+       VideoDecoderTraits& traits) final {
+-    if (gpu_workarounds_.disable_d3d11_video_decoder) {
+-      return nullptr;
++    std::unique_ptr<VideoDecoder> hardware;
++    if (!gpu_workarounds_.disable_d3d11_video_decoder) {
++      hardware = D3DVideoDecoder::Create(
++          gpu_task_runner_, traits.media_log->Clone(), gpu_preferences_,
++          gpu_workarounds_, traits.get_command_buffer_stub_cb,
++          GetD3DDeviceCallback(), traits.get_cached_configs_cb.Run());
+     }
+-
+-    return D3DVideoDecoder::Create(
+-        gpu_task_runner_, traits.media_log->Clone(), gpu_preferences_,
+-        gpu_workarounds_, traits.get_command_buffer_stub_cb,
+-        GetD3DDeviceCallback(), traits.get_cached_configs_cb.Run());
++    return std::make_unique<HardwareOrSoftwareVideoDecoder>(
++        std::move(hardware));
+   }
+ 
+   std::unique_ptr<AudioEncoder> CreatePlatformAudioEncoder(
+@@ -98,6 +192,13 @@ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
+       audio_configs.emplace_back(AudioCodec::kAC3, AudioCodecProfile::kUnknown);
+       audio_configs.emplace_back(AudioCodec::kEAC3,
+                                  AudioCodecProfile::kUnknown);
++    } else {
++      // Arti: the decoder may come from elsewhere, so ask Media Foundation.
++      for (AudioCodec codec : {AudioCodec::kAC3, AudioCodec::kEAC3}) {
++        if (MediaFoundationAudioDecoder::HasDolbyDecoder(codec)) {
++          audio_configs.emplace_back(codec, AudioCodecProfile::kUnknown);
++        }
++      }
+     }
+ #endif  // BUILDFLAG (ENABLE_PLATFORM_AC3_EAC3_AUDIO)
+ 
+@@ -106,6 +207,11 @@ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
        audio_configs.emplace_back(AudioCodec::kAAC, AudioCodecProfile::kXHE_AAC);
      }
  
@@ -2937,8 +3934,26 @@ index 9716800..09618af 100644
      return audio_configs;
    }
  
+@@ -113,13 +219,14 @@ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
+   GetPlatformSupportedVideoDecoderConfigs() final {
+     // This method must be called on the GPU main thread.
+     SupportedVideoDecoderConfigs supported_configs;
+-    if (gpu_preferences_.disable_accelerated_video_decode) {
+-      return supported_configs;
+-    }
+     if (!gpu_workarounds_.disable_d3d11_video_decoder) {
+       supported_configs = D3DVideoDecoder::GetSupportedVideoDecoderConfigs(
+           gpu_workarounds_, GetD3DDeviceCallback());
+     }
++    for (const auto& config :
++         MediaFoundationVideoDecoder::GetSupportedConfigs()) {
++      supported_configs.push_back(config);
++    }
+     return supported_configs;
+   }
+ 
 diff --git a/media/renderers/default_decoder_factory.cc b/media/renderers/default_decoder_factory.cc
-index 3a21525..88fc183 100644
+index 3a21525..8fbe5e5 100644
 --- a/media/renderers/default_decoder_factory.cc
 +++ b/media/renderers/default_decoder_factory.cc
 @@ -28,6 +28,10 @@
@@ -2965,6 +3980,22 @@ index 3a21525..88fc183 100644
  #if BUILDFLAG(ENABLE_FFMPEG)
    audio_decoders->push_back(
        std::make_unique<FFmpegAudioDecoder>(task_runner, media_log));
+@@ -144,6 +154,15 @@ void DefaultDecoderFactory::CreateVideoDecoders(
+         task_runner, gpu_factories, media_log,
+         std::move(request_overlay_info_cb), target_color_space, video_decoders);
+   }
++#if BUILDFLAG(IS_WIN)
++  // Arti: without a GPU, the GPU process decodes with the software decoders of
++  // Windows.
++  else if (external_decoder_factory_) {
++    external_decoder_factory_->CreateVideoDecoders(
++        task_runner, /*gpu_factories=*/nullptr, media_log,
++        std::move(request_overlay_info_cb), target_color_space, video_decoders);
++  }
++#endif
+ 
+ #if BUILDFLAG(ENABLE_LIBVPX)
+   video_decoders->push_back(std::make_unique<OffloadingVpxVideoDecoder>());
 diff --git a/sandbox/policy/BUILD.gn b/sandbox/policy/BUILD.gn
 index d839db3..ead9c00 100644
 --- a/sandbox/policy/BUILD.gn
