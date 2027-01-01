@@ -47,7 +47,8 @@ gen() {
   sed -i.bak -E "s/--thinlto-jobs=(all|[0-9]+)/--thinlto-jobs=${LTO_JOBS:-all}/; s/lldltojobs=(all|[0-9]+)/lldltojobs=${LTO_JOBS:-all}/" build/config/compiler/BUILD.gn && rm -f build/config/compiler/BUILD.gn.bak
   # CEF가 정하는 설정에 args.gn을 더한다
   export GN_DEFINES="$(grep -v '^#' "$E/args.gn" | tr -d '"' | tr '\n' ' ')" CEF_ENABLE_AMD64=1 CEF_ENABLE_ARM64=1
-  case $T in mac-*) GN_DEFINES="$GN_DEFINES enable_dsyms=false${METAL_TOOLCHAIN:+ angle_metal_toolchain_dir=$METAL_TOOLCHAIN}" ;; esac
+  case $T in mac-*) GN_DEFINES="$GN_DEFINES enable_dsyms=false${METAL_TOOLCHAIN:+ angle_metal_toolchain_dir=$METAL_TOOLCHAIN}" ;;
+    linux-*) GN_DEFINES="$GN_DEFINES use_sysroot=true" ;; esac
   mkdir -p "out/$OUT"
   (cd cef/tools && python3 - "$T" "$CPU" <<'P'
 import sys
