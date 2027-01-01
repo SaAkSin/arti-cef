@@ -41,6 +41,7 @@ PACKAGE_PATHS="-Fusrc -Fisrc $VCL -Fuexamples/browser"
 compile -v0e "-FU$OUT/example" "-FE$OUT/example" examples/browser/Browser.dpr
 PACKAGE_PATHS="-dVCL_HEADLESS -Fusrc -Fisrc -Fudesign $VCL -Fu$ARTI_STUDIO/src/ide
   -Fu$ARTI_STUDIO/src/packages -Fu$ARTI_STUDIO/src/terminal -Fu$ARTI_STUDIO/src/sql
-  -Fu$ARTI_STUDIO/src/uml -Fu$ARTI_STUDIO/src/paravel/src"
+  -Fu$ARTI_STUDIO/src/uml -Fu$ARTI_STUDIO/src/paravel/src -Fu$ARTI_STUDIO/src/mcp/src
+  -Fu$ARTI_STUDIO/src/update -Fu$ARTI_STUDIO/src/misihi/tools"
 compile -v0e -gl "-FU$OUT/design" "-FE$OUT" tests/DesignTests.dpr
 VCL_HEADLESS=1 "$OUT/DesignTests" "$(pwd)/packages/CEF4Delphi.dpk"

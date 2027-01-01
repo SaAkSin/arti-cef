@@ -200,9 +200,10 @@ begin
   Result := Width;
 end;
 
-{ The window of a control. The backends of the VCL keep it to themselves, but they hand the hint
-  of a control on to the system, where it can be read again. So the control gets a hint that
-  nothing else has, for as long as it takes to look for it. }
+{ The window of a control. The backends of the VCL keep it to themselves. On macOS its views can be
+  asked for their control. Elsewhere the hint of a control is handed on to the system, where it can
+  be read again. So the control gets a hint that nothing else has, for as long as it takes to look
+  for it. The VCL of Arti Studio 0.5 shows the hints on macOS itself and no longer hands them on. }
 
 type
   TControlAccess = class(TWinControl);
@@ -213,11 +214,19 @@ var
 function TCefWinControlHelper.GetHandle: TCefWindowHandle;
 var
   Mark: string;
+{$ifdef DARWIN}
+  Known: Boolean;
+{$endif}
 begin
   Result := 0;
   HandleNeeded;
   if Widget = nil then
     Exit;
+{$ifdef DARWIN}
+  Result := CefViewOfWidget(Pointer(Widget), Known);
+  if Known then
+    Exit;
+{$endif}
   Inc(LastMark);
   Mark := Format('uCEFArti %d %d', [GetProcessID, LastMark]);
   Widget.SetHint(Mark);

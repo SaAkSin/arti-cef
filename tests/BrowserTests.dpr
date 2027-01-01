@@ -5,7 +5,7 @@ program BrowserTests;
 uses
   SysUtils, Classes, Vcl.Controls, Vcl.Graphics, Vcl.Forms, Vcl.ExtCtrls, uCEFTypes,
   uCEFInterfaces, uCEFApplication, uCEFBrowserWindow, uCEFOSRBrowserWindow, uCEFChromiumWindow,
-  uCEFRequestContext, uCEFDictionaryValue, CefStart;
+  uCEFRequestContext, uCEFDictionaryValue, uCEFArtiVcl, CefStart;
 
 const
   { How long to wait for each step, in milliseconds }
@@ -100,6 +100,10 @@ begin
   FOsr.Chromium.OnConsoleMessage := OsrMessage;
   FOsr.OnBrowserClosed := Closed;
   FOsr.LoadURL(Page);
+{$IFDEF DARWIN}
+  Check('the form has its view', Handle <> 0);
+  Check('a control has its own view', (FOsr.Handle <> 0) and (FOsr.Handle <> Handle));
+{$ENDIF}
   FTimer := TTimer.Create(Self);
   FTimer.Interval := Tick;
   FTimer.OnTimer := Look;
