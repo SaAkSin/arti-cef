@@ -77,6 +77,13 @@ type
       // CloseBrowser will work, even if the browser is still in creation, and Initialized is still false
       procedure   CloseBrowser(aForceClose: boolean); reintroduce;
 
+      // Added for Arti Studio: the browser that Chromium makes for a popup gets the handlers of this
+      // component. False if it has a browser already.
+      function    TakePopup(aParent: TWinControl; var aWindowInfo: TCefWindowInfo;
+                  var aClient: ICefClient): boolean;
+      // Chromium has given up the popup before it had a browser.
+      procedure   DropPopup;
+
       // LoadURL will work, even if the browser is still in creation, and Initialized is still false
       procedure   LoadURL(const aURL: ustring; const aFrameName: ustring = ''); overload;
 
@@ -212,6 +219,13 @@ type
 
       // Optional, on the UI thread after the host widget is ready.
       procedure   StartPendingBrowser;
+      // Added for Arti Studio, for TChromium.OnBeforePopup on macOS: the popup opens in this control,
+      // and its page keeps the connection to the page that has opened it (window.opener). Call it
+      // in the event, when the control has its parent and its events, and return the two values.
+      // The popup has the request context of its opener. Do not load a URL here.
+      function    TakePopup(var aWindowInfo: TCefWindowInfo; var aClient: ICefClient): boolean;
+      // For TChromium.OnBeforePopupAborted of the opener. IsClosed is True afterwards.
+      procedure   DropPopup;
       procedure   CloseBrowser(aForceClose: boolean);
       procedure   WaitForBrowserClosed;
       function    IsClosed: boolean;
@@ -232,6 +246,9 @@ type
   end;
 
 implementation
+
+uses
+  uCEFWindowInfoWrapper;
 
 { TEmbeddedChromium }
 
@@ -373,6 +390,24 @@ begin
     FState := csClosingBrowser;
     inherited CloseBrowser(aForceClose);
   end;
+end;
+
+function TEmbeddedChromium.TakePopup(aParent: TWinControl; var aWindowInfo: TCefWindowInfo;
+  var aClient: ICefClient): boolean;
+begin
+  Result := False;
+  if HasBrowser or not aParent.HandleAllocated or not CreateClientHandler(aClient, False) then
+    exit;
+  TCEFWindowInfoWrapper.AsChild(aWindowInfo, aParent.Handle, aParent.ClientRect);
+  // doOnAfterCreated continues as for a browser of CreateBrowser.
+  FState := csCreatingBrowser;
+  Result := True;
+end;
+
+procedure TEmbeddedChromium.DropPopup;
+begin
+  if (FState in [csCreatingBrowser, csCloseAfterCreate]) and not Initialized then
+    FState := csNoBrowser;
 end;
 
 procedure TEmbeddedChromium.LoadURL(const aURL: ustring; const aFrameName: ustring);
@@ -542,6 +577,21 @@ begin
      HandleAllocated and (FTimer <> nil) and FTimer.Enabled and
      (FChromiumWrapper <> nil) and not FChromiumWrapper.Chromium.HasBrowser then
     DoCreateBrowser(nil);
+end;
+
+function TBrowserWindow.TakePopup(var aWindowInfo: TCefWindowInfo; var aClient: ICefClient): boolean;
+begin
+  Result := False;
+  if not IsClosed then
+    exit;
+  HandleNeeded;
+  CancelPendingCreate;
+  Result := FChromiumWrapper.Chromium.TakePopup(Self, aWindowInfo, aClient);
+end;
+
+procedure TBrowserWindow.DropPopup;
+begin
+  FChromiumWrapper.Chromium.DropPopup;
 end;
 
 procedure TBrowserWindow.DoCreateBrowser(Sender: TObject);
