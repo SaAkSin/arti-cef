@@ -17,6 +17,12 @@ uses
   zero. The hint is the only thing that the VCL hands on to the system and that can be read again. }
 function CefWindowWithHint(const Hint: string): TCefWindowHandle;
 
+{$ifdef DARWIN}
+{ The NSView of a TWidget, which the backend for Cocoa tells of each of its views. Known is False
+  for a VCL whose views do not tell. }
+function CefViewOfWidget(Widget: Pointer; out Known: Boolean): TCefWindowHandle;
+{$endif}
+
 { How many pixels of the screen a pixel of the VCL has }
 function CefScreenScale: Single;
 
@@ -120,6 +126,61 @@ begin
 end;
 
 {$ifdef DARWIN}
+type
+  { What the VCL adds to the views of Cocoa }
+  VclViews = objccategory external (NSView)
+    function vclWidget: Pointer; message 'vclWidget';
+  end;
+
+function FindViewOf(View: NSView; Widget: Pointer): NSView;
+var
+  I: Integer;
+begin
+  if View.vclWidget = Widget then
+  begin
+    { A memo is a text in a view that scrolls it, and the control is both. }
+    if (View.enclosingScrollView <> nil) and (View.enclosingScrollView.documentView = View) then
+      Exit(View.enclosingScrollView);
+    Exit(View);
+  end;
+  for I := 0 to Integer(View.subviews.count) - 1 do
+  begin
+    Result := FindViewOf(NSView(View.subviews.objectAtIndex(I)), Widget);
+    if Result <> nil then
+      Exit;
+  end;
+  Result := nil;
+end;
+
+function CefViewOfWidget(Widget: Pointer; out Known: Boolean): TCefWindowHandle;
+var
+  Pool: NSAutoreleasePool;
+  Windows: NSArray;
+  View: NSView;
+  I: Integer;
+begin
+  Result := 0;
+  Known := True;
+  Pool := NSAutoreleasePool.alloc.init;
+  try
+    Windows := NSApplication.sharedApplication.windows;
+    for I := 0 to Integer(Windows.count) - 1 do
+    begin
+      View := NSWindow(Windows.objectAtIndex(I)).contentView;
+      if View = nil then
+        Continue;
+      Known := View.respondsToSelector(objcselector('vclWidget'));
+      if not Known then
+        Exit;
+      View := FindViewOf(View, Widget);
+      if View <> nil then
+        Exit(TCefWindowHandle(PtrUInt(View)));
+    end;
+  finally
+    Pool.release;
+  end;
+end;
+
 function FindView(View: NSView; const Mark: NSString): NSView;
 var
   I: Integer;
