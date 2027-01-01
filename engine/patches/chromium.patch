@@ -458,7 +458,7 @@ index cf7affd..e49c262 100644
    std::move(accounts_displayed_callback).Run();
    return true;
 diff --git a/content/browser/webid/request_handler.cc b/content/browser/webid/request_handler.cc
-index 7547b92..350d1a3 100644
+index 7547b92..a9648ba 100644
 --- a/content/browser/webid/request_handler.cc
 +++ b/content/browser/webid/request_handler.cc
 @@ -889,6 +889,20 @@ void RequestHandler::MaybeShowAccountsDialog() {
@@ -498,6 +498,60 @@ index 7547b92..350d1a3 100644
    if (!ShowDialog([&]() {
          return GetDialogController()->ShowFailureDialog(
              CreateRpData(/*client_metadata_received=*/true),
+@@ -1457,6 +1480,14 @@ void RequestHandler::ShowModalDialog(DialogType dialog_type,
+     // chooser or mismatch dialog is open.
+     devtools_instrumentation::DidCloseFedCmDialog(render_frame_host());
+   }
++  // As in the dialogs of Chrome, the accounts stay when the user closes the
++  // popup that they opened from there. A fake controller closes the accounts
++  // for the popup, so they are shown again.
++  const bool returns_to_accounts =
++      dialog_type_ == DialogType::kSelectAccount &&
++      dialog_type == DialogType::kLoginToIdpPopup &&
++      base::CommandLine::ForCurrentProcess()->HasSwitch(
++          switches::kUseFakeUIForFedCM);
+   // TODO(crbug.com/336815315): Should we notify browser automation of this
+   // dialog?
+   if (dialog_type_ != dialog_type) {
+@@ -1474,12 +1505,36 @@ void RequestHandler::ShowModalDialog(DialogType dialog_type,
+     }
+   };
+ 
++  auto show_accounts_again =
++      [](base::WeakPtr<RequestHandler> weak_this,
++         IdentityRequestDialogController::DismissReason dismiss_reason) {
++        // Newer accounts may be there already.
++        if (!weak_this || !weak_this->request_token_callback_ ||
++            weak_this->dialog_type_ != DialogType::kLoginToIdpPopup) {
++          return;
++        }
++        // The user has signed in, and the newer accounts are on their way. They
++        // must not arrive while an older one is in use.
++        if (!weak_this->fetch_data_.pending_idps.empty()) {
++          return;
++        }
++        // LoginToIdP adds it again.
++        weak_this->permission_delegate()->RemoveIdpSigninStatusObserver(
++            weak_this.get());
++        weak_this->dialog_type_ = DialogType::kSelectAccount;
++        devtools_instrumentation::DidShowFedCmDialog(
++            weak_this->render_frame_host());
++      };
++
+   WebContents* web_contents = nullptr;
+   if (!ShowDialog([&]() {
+         web_contents = GetDialogController()->ShowModalDialog(
+             url_to_show, req_->rp_mode(),
+-            base::BindOnce(&RequestHandler::OnDialogDismissed,
+-                           weak_ptr_factory_.GetWeakPtr()),
++            returns_to_accounts
++                ? base::BindOnce(show_accounts_again,
++                                 weak_ptr_factory_.GetWeakPtr())
++                : base::BindOnce(&RequestHandler::OnDialogDismissed,
++                                 weak_ptr_factory_.GetWeakPtr()),
+             base::BindOnce(create_registry_async,
+                            weak_ptr_factory_.GetWeakPtr(), idp_config_url),
+             base::BindOnce(&RequestHandler::OnNativeAppResult,
 diff --git a/content/renderer/BUILD.gn b/content/renderer/BUILD.gn
 index cf78814..c3f180d 100644
 --- a/content/renderer/BUILD.gn
