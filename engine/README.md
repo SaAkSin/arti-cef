@@ -18,7 +18,8 @@
 
 | 대상 | 결과 |
 | --- | --- |
-| macOS arm64, x86_64 | H.264, HEVC, VP9, AV1, AAC(5.1, HE-AAC 포함), AC-3, E-AC-3, FLAC, Opus, MP3 재생 |
+| macOS arm64 | H.264, HEVC, VP9, AV1, AAC(5.1, HE-AAC 포함), AC-3, E-AC-3, FLAC, Opus, MP3 재생 |
+| macOS x86_64 | 최적화하지 않은 빌드에서 위와 같이 재생. 배포용 설정(PGO, ThinLTO)의 빌드는 아직 확인하지 못함 |
 | 리눅스 x86_64, NVIDIA | H.264, HEVC(10비트 4K 포함), VP9, AV1, AAC 재생, 탐색, 동영상 12개 동시 재생 |
 | 리눅스 VA-API | 시험할 컴퓨터가 없어 확인하지 못함 |
 | Windows 11 x64(Parallels 가상 컴퓨터) | H.264, HEVC(10비트 포함), VP9, AV1, AAC(5.1, HE-AAC, HE-AAC v2 포함), FLAC, Opus, MP3 재생과 탐색. H.264와 HEVC는 소프트웨어 디코더로 재생됨 |
@@ -58,6 +59,15 @@ podman run --rm --userns=keep-id --ulimit nofile=65536:65536 --security-opt labe
 - `JOBS`: 동시에 컴파일하는 수
 - `LTO_JOBS`: 링크할 때 동시에 하는 일의 수. Chromium은 ThinLTO 링크 하나에 macOS 20GB, 리눅스 30GB, 윈도우 45GB를 잡습니다. 메모리가 모자라면 줄입니다.
 - `METAL_TOOLCHAIN`: Xcode에 Metal 도구가 없을 때 그 `usr/bin` 폴더의 위치
+
+Mac용은 공식 아카이브와 같은 모양으로 묶어 `CEF_ARCHIVE`로 지정합니다. 지정하지 않으면 공식 CEF를 씁니다.
+
+```sh
+engine/package.sh ~/cef-build mac-arm64 ~/cef-dist
+CEF_ARCHIVE=~/cef-dist/cef_binary_..._macosarm64_minimal-arti.tar.bz2 scripts/cef.sh build/Browser.app
+```
+
+`CEF_MAC_TARGET`을 쓸 때는 SHA-256이 `scripts/mac-target.sh`의 `ENGINE`에 적힌 아카이브만 받습니다. 지금은 arm64만 적혀 있습니다.
 
 윈도우용에는 MSVC와 Windows SDK 10.0.28000이 필요합니다. Microsoft의 사용 조건에 동의한 뒤 [msvc-wine](https://github.com/mstorsjo/msvc-wine)의 `vsdownload.py` 등으로 받고, 그 폴더를 `MSVC_DIR`에 적습니다. `win-toolchain.py`가 Chromium이 쓸 수 있게 꾸밉니다.
 

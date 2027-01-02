@@ -40,7 +40,7 @@ CEF_MAC_TARGET=arm64 CEF_HELPER=/absolute/path/CefHelper \
 codesign --verify --deep --strict /absolute/path/Browser.app
 ```
 
-이 명령은 앱과 보조 프로그램의 CPU를 먼저 확인합니다. 내려받은 파일과 직접 지정한 `CEF_ARCHIVE`는 모두 [공식 아카이브](https://cef-builds.spotifycdn.com/index.html)의 버전별 SHA-256과 대조합니다. 새 작업 폴더에서 CEF 본체와 라이브러리 세 개를 검사하고 보조 앱 다섯 개를 만듭니다. 기존 CEF 캐시는 사용하지 않으며 대상 앱에 이미 CEF나 보조 앱이 들어 있으면 중단합니다. 앱의 실행은 대상 Mac에서 확인하세요.
+이 명령은 앱과 보조 프로그램의 CPU를 먼저 확인합니다. 내려받은 파일은 [공식 아카이브](https://cef-builds.spotifycdn.com/index.html)의 버전별 SHA-256과 대조합니다. 직접 지정한 `CEF_ARCHIVE`는 공식 아카이브이거나, `scripts/mac-target.sh`에 SHA-256을 적어 둔 [engine](engine/README.md)의 아카이브여야 합니다. 새 작업 폴더에서 CEF 본체와 라이브러리 세 개를 검사하고 보조 앱 다섯 개를 만듭니다. 기존 CEF 캐시는 사용하지 않으며 대상 앱에 이미 CEF나 보조 앱이 들어 있으면 중단합니다. 앱의 실행은 대상 Mac에서 확인하세요.
 
 버전을 바꿀 때 `scripts/mac-target.sh`의 두 아카이브 이름과 SHA-256도 갱신합니다. `sh tests/mac-target.sh`는 인터넷 연결 없이 잘못된 대상과 입력 파일 거부 동작을 검사합니다.
 
