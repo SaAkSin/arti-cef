@@ -41,18 +41,23 @@ NAME=cef_binary_${VERSION}_${PLATFORM}_minimal
 CEF=build/cef/$NAME
 if [ -n "$CEF_MAC_TARGET" ]; then
   extract_mac_target
+elif [ -n "$CEF_ARCHIVE" ]; then
+  # An archive that was named is unpacked each time, so that an older copy is not taken for it.
+  mkdir -p build/cef
+  STAGE=$(mktemp -d build/cef/.named.XXXXXXXX)
+  trap 'rm -rf -- "$STAGE"' EXIT
+  tar -xjf "$CEF_ARCHIVE" -C "$STAGE"
+  CEF="$STAGE/$NAME"
 elif [ ! -d "$CEF/Release" ]; then
   mkdir -p build/cef
-  if [ -z "$CEF_ARCHIVE" ]; then
-    CEF_ARCHIVE=build/cef/$NAME.tar.bz2
-    URL=https://cef-builds.spotifycdn.com/$(echo "$NAME" | sed 's/+/%2B/g').tar.bz2
-    curl -fL --retry 3 -o "$CEF_ARCHIVE" "$URL"
-    if command -v sha1sum > /dev/null; then SUM=sha1sum; else SUM='shasum -a 1'; fi
-    if [ "$($SUM "$CEF_ARCHIVE" | cut -d ' ' -f 1)" != "$(curl -fsL "$URL.sha1")" ]; then
-      echo "The download of CEF is damaged." >&2
-      rm -f "$CEF_ARCHIVE"
-      exit 1
-    fi
+  CEF_ARCHIVE=build/cef/$NAME.tar.bz2
+  URL=https://cef-builds.spotifycdn.com/$(echo "$NAME" | sed 's/+/%2B/g').tar.bz2
+  curl -fL --retry 3 -o "$CEF_ARCHIVE" "$URL"
+  if command -v sha1sum > /dev/null; then SUM=sha1sum; else SUM='shasum -a 1'; fi
+  if [ "$($SUM "$CEF_ARCHIVE" | cut -d ' ' -f 1)" != "$(curl -fsL "$URL.sha1")" ]; then
+    echo "The download of CEF is damaged." >&2
+    rm -f "$CEF_ARCHIVE"
+    exit 1
   fi
   tar -xjf "$CEF_ARCHIVE" -C build/cef
 fi
