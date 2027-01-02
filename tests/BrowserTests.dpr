@@ -5,7 +5,7 @@ program BrowserTests;
 uses
   SysUtils, Classes, Vcl.Controls, Vcl.Graphics, Vcl.Forms, Vcl.ExtCtrls, uCEFTypes,
   uCEFInterfaces, uCEFApplication, uCEFBrowserWindow, uCEFOSRBrowserWindow, uCEFChromiumWindow,
-  uCEFRequestContext, uCEFDictionaryValue, uCEFArtiVcl, CefStart;
+  uCEFRequestContext, uCEFDictionaryValue, uCEFArtiVcl, {$IFDEF LINUX}uCEFArti, uCEFArtiX11, {$ENDIF}CefStart;
 
 const
   { How long to wait for each step, in milliseconds }
@@ -14,7 +14,7 @@ const
 
 type
   TSteps = (stLoad, stScript, stPaint, stClick, stText, stBack, stResize, stHide, stShow,
-    stOther, stOtherClose, {$IFDEF DARWIN}stPopup, stPopupClose, {$ENDIF}stClose);
+    {$IFDEF LINUX}stPageKeys, stFormKeys, {$ENDIF}    stOther, stOtherClose, {$IFDEF DARWIN}stPopup, stPopupClose, {$ENDIF}stClose);
 
   TOsrAccess = class(TOsrBrowserWindow);
 
@@ -208,6 +208,49 @@ begin
 end;
 
 { Whether the step that is under way has come to its end }
+{$IFDEF LINUX}
+function KeysWindow: TXWindow;
+var
+  Revert: LongInt;
+begin
+  Result := 0;
+  if HasX11 then
+    X11.GetInputFocus(CefDefaultXDisplay, Result, Revert);
+end;
+
+function WindowAbove(Window: TXWindow): TXWindow;
+var
+  Root: TXWindow;
+  Children: Pointer;
+  Count: LongWord;
+begin
+  Children := nil;
+  Result := 0;
+  X11.QueryTree(CefDefaultXDisplay, Window, Root, Result, Children, Count);
+  if Children <> nil then
+    X11.Free(Children);
+end;
+
+{ With the window of the form itself the keys would go to the page, if the pointer is over that. So
+  they have to be in the small window inside of it that GTK has for them. }
+function GtkHasKeys(Page: TXWindow): Boolean;
+var
+  Keys, Above: TXWindow;
+begin
+  Result := False;
+  Keys := KeysWindow;
+  if Keys <= 1 then
+    Exit;
+  Above := WindowAbove(Keys);
+  while (Page <> 0) and (Page <> Keys) do
+  begin
+    Result := Result or (Page = Above);
+    Page := WindowAbove(Page);
+  end;
+  Result := Result and (Page = 0) and (WindowAbove(Above) <> 0);
+end;
+{$ENDIF}
+
 function TTestForm.Done: Boolean;
 var
   Pixel: PCardinal;
@@ -231,6 +274,10 @@ begin
     stResize: Result := (FWebLog = 'width 280') and (FOsrLog = 'width 250');
     stHide: Result := FWaited > 300;
     stShow: Result := FWebLog = 'visible 280';
+    {$IFDEF LINUX}
+    stPageKeys: Result := KeysWindow = FWeb.Chromium.WindowHandle;
+    stFormKeys: Result := GtkHasKeys(FWeb.Handle);
+    {$ENDIF}
     stOther: Result := FOtherCreated and (FOtherTitle = 'ready');
     stOtherClose: Result := FOtherClosed;
     {$IFDEF DARWIN}
@@ -244,7 +291,7 @@ end;
 const
   StepNames: array[TSteps] of string = ('pages load', 'script', 'off-screen page has its color',
     'click', 'Korean text', 'Backspace', 'new size', 'hidden', 'visible again',
-    'TChromiumWindow', 'TChromiumWindow closes',
+    {$IFDEF LINUX}'the page has the keys', 'GTK has the keys back', {$ENDIF}    'TChromiumWindow', 'TChromiumWindow closes',
     {$IFDEF DARWIN}'popup talks to its opener', 'popup closes itself', {$ENDIF}'everything closes');
 
 procedure TTestForm.Next;
@@ -295,6 +342,15 @@ begin
         FWeb.Visible := True;
         FWeb.Chromium.ExecuteJavaScript('console.log("visible " + innerWidth)', 'about:blank');
       end;
+    {$IFDEF LINUX}
+    stPageKeys:
+      begin
+        FWeb.SetFocus;
+        { What the X server does when the user clicks in the page }
+        CefGiveKeys(FWeb.Chromium.WindowHandle);
+      end;
+    stFormKeys: FOsr.SetFocus;
+    {$ENDIF}
     stOther:
       begin
         FOther := TChromiumWindow.Create(Self);

@@ -84,6 +84,8 @@ type
     Free: function(Data: Pointer): LongInt; cdecl;
     SetInputFocus: function(Display: PXDisplay; Focus: TXWindow; RevertTo: LongInt;
       Time: PtrUInt): LongInt; cdecl;
+    SendEvent: function(Display: PXDisplay; Window: TXWindow; Propagate: LongInt; Mask: PtrInt;
+      var Event: TXEvent): LongInt; cdecl;
     Flush: function(Display: PXDisplay): LongInt; cdecl;
   end;
 
@@ -98,6 +100,9 @@ function XChangeProperty(Display: PXDisplay; Window: TXWindow; Prop, PropType: T
   Format, Mode: LongInt; Data: Pointer; Count: LongInt): LongInt;
 function XSetInputFocus(Display: PXDisplay; Focus: TXWindow; RevertTo: LongInt;
   Time: PtrUInt): LongInt;
+{ Asks Window to take the keys itself, as a window manager does. The window of a toolkit then gives
+  them to the one that it has for them. }
+procedure XAskToTakeFocus(Display: PXDisplay; Window: TXWindow);
 
 var
   X11: TX11;
@@ -163,6 +168,7 @@ begin
       Pointer(X11.QueryTree) := Find('XQueryTree');
       Pointer(X11.Free) := Find('XFree');
       Pointer(X11.SetInputFocus) := Find('XSetInputFocus');
+      Pointer(X11.SendEvent) := Find('XSendEvent');
       Pointer(X11.Flush) := Find('XFlush');
     end;
   end;
@@ -222,6 +228,26 @@ begin
     Exit;
   BeginRequest;
   Result := X11.SetInputFocus(Display, Focus, RevertTo, Time);
+  EndRequest(Display);
+end;
+
+procedure XAskToTakeFocus(Display: PXDisplay; Window: TXWindow);
+var
+  Event: TXEvent;
+begin
+  if not HasX11 then
+    Exit;
+  { An XClientMessageEvent. Each of its fields takes the room of a pointer: type, serial,
+    send_event, display, window, message_type, format, and five numbers. }
+  FillChar(Event, SizeOf(Event), 0);
+  Event._type := ClientMessage;
+  Event.pad[4] := PtrInt(Window);
+  Event.pad[5] := PtrInt(X11.InternAtom(Display, 'WM_PROTOCOLS', 0));
+  PLongInt(@Event.pad[6])^ := 32;
+  Event.pad[7] := PtrInt(X11.InternAtom(Display, 'WM_TAKE_FOCUS', 0));
+  Event.pad[8] := CurrentTime;
+  BeginRequest;
+  X11.SendEvent(Display, Window, 0, 0, Event);
   EndRequest(Display);
 end;
 {$endif}
