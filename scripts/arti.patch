@@ -1132,7 +1132,7 @@ index 8f402e2..b3dbc0d 100644
 -
  end.
 diff --git a/src/ucefchromiumcore.pas b/src/ucefchromiumcore.pas
-index 787782c..f259ed6 100644
+index 787782c..678f159 100644
 --- a/src/ucefchromiumcore.pas
 +++ b/src/ucefchromiumcore.pas
 @@ -18,8 +18,8 @@ uses
@@ -1193,15 +1193,29 @@ index 787782c..f259ed6 100644
              {$IF DEFINED(LCLQT) OR DEFINED(LCLQT5)}
              FXDisplay := QX11Info_display();
              {$IFEND}
-@@ -10588,7 +10590,7 @@ begin
-   TempXDisplay := XDisplay;
+@@ -10577,20 +10579,11 @@ begin
+ end;
  
-   if (TempXDisplay <> nil) then
+ procedure TChromiumCore.SendCaptureLostEvent;
+-{$IFDEF LINUX}{$IFDEF FPC}
+-var
+-  TempXDisplay : PXDisplay;
+-{$ENDIF}{$ENDIF}
+ begin
+   if not(Initialized) then exit;
+ 
+-  {$IFDEF LINUX}{$IFDEF FPC}
+-  TempXDisplay := XDisplay;
+-
+-  if (TempXDisplay <> nil) then
 -    XSetInputFocus(TempXDisplay, X.None, RevertToNone, CurrentTime);
-+    XSetInputFocus(TempXDisplay, XNone, RevertToNone, CurrentTime);
-   {$ENDIF}{$ENDIF}
- 
+-  {$ENDIF}{$ENDIF}
+-
++  // Changed for Arti Studio. CEF4Delphi takes the keys from every window of the X server here, and
++  // the next control then gets none. TCEFWinControl.DoExit has already given them back to the form.
    Browser.Host.SendCaptureLostEvent;
+ end;
+ 
 diff --git a/src/ucefchromiumwindow.pas b/src/ucefchromiumwindow.pas
 index 8e0b70e..186ce48 100644
 --- a/src/ucefchromiumwindow.pas

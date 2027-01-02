@@ -10579,20 +10579,11 @@ begin
 end;
 
 procedure TChromiumCore.SendCaptureLostEvent;
-{$IFDEF LINUX}{$IFDEF FPC}
-var
-  TempXDisplay : PXDisplay;
-{$ENDIF}{$ENDIF}
 begin
   if not(Initialized) then exit;
 
-  {$IFDEF LINUX}{$IFDEF FPC}
-  TempXDisplay := XDisplay;
-
-  if (TempXDisplay <> nil) then
-    XSetInputFocus(TempXDisplay, XNone, RevertToNone, CurrentTime);
-  {$ENDIF}{$ENDIF}
-
+  // Changed for Arti Studio. CEF4Delphi takes the keys from every window of the X server here, and
+  // the next control then gets none. TCEFWinControl.DoExit has already given them back to the form.
   Browser.Host.SendCaptureLostEvent;
 end;
 

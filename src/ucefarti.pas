@@ -450,8 +450,12 @@ var
   Form: Pointer;
 begin
   Form := FormWindow(Parent);
-  if (Form <> nil) and HasKeys(Parent) then
-    XSetInputFocus(CefDefaultXDisplay, gdk_x11_window_get_xid(Form), RevertToParent, CurrentTime);
+  if (Form = nil) or not HasKeys(Parent) then
+    Exit;
+  XSetInputFocus(CefDefaultXDisplay, gdk_x11_window_get_xid(Form), RevertToParent, CurrentTime);
+  { While the form itself has the keys, the X server sends them to the window under the pointer,
+    which may be Chromium's. GTK has a hidden window for them, and uses it when it is asked. }
+  XAskToTakeFocus(CefDefaultXDisplay, gdk_x11_window_get_xid(Form));
 end;
 
 procedure CefGiveKeys(Browser: TCefWindowHandle);
