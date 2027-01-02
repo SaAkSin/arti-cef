@@ -23,10 +23,13 @@ prepare_mac_target() {
   case "$VERSION/$CEF_MAC_TARGET" in
     158.0.7+g8900448+chromium-158.0.8127.108/arm64)
       PLATFORM=macosarm64
-      DIGEST=45a375d112040bd5b1aa38df1dedb6152b5bc44fd5cf5ee5fca85a3050aa7647 ;;
+      DIGEST=45a375d112040bd5b1aa38df1dedb6152b5bc44fd5cf5ee5fca85a3050aa7647
+      # engine/package.sh로 묶은 엔진. CEF_ARCHIVE로 지정할 때만 받는다.
+      ENGINE=fcc5389c6d8a90e474dc17422b03baea29879185a5179bc172f9a6df66c402bd ;;
     158.0.7+g8900448+chromium-158.0.8127.108/x86_64)
       PLATFORM=macosx64
-      DIGEST=6f1e4bd48023e639dbdca3fa16beaffcefe2903fdace7cb45a1e5a0a7295acd8 ;;
+      DIGEST=6f1e4bd48023e639dbdca3fa16beaffcefe2903fdace7cb45a1e5a0a7295acd8
+      ENGINE= ;;
     *) target_error 'No pinned CEF release for this macOS version and CPU.' ;;
   esac
   PROGRAM=$(basename "$TARGET" .app)
@@ -61,12 +64,15 @@ extract_mac_target() {
   ARCHIVE="$STAGE/cef.tar.bz2"
   if [ -n "$CEF_ARCHIVE" ]; then
     [ -f "$CEF_ARCHIVE" ] && [ ! -L "$CEF_ARCHIVE" ] || target_error 'Expected a regular CEF archive.'
-    /bin/cp -c "$CEF_ARCHIVE" "$ARCHIVE"
+    /bin/cp -c "$CEF_ARCHIVE" "$ARCHIVE" 2>/dev/null || /bin/cp "$CEF_ARCHIVE" "$ARCHIVE"
   else
+    ENGINE=
     URL=https://cef-builds.spotifycdn.com/$(echo "$NAME" | sed 's/+/%2B/g').tar.bz2
     curl -qfsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$ARCHIVE" "$URL"
   fi
-  [ "$(/usr/bin/shasum -a 256 < "$ARCHIVE" | cut -d ' ' -f 1)" = "$DIGEST" ] ||
+  SUM=$(/usr/bin/shasum -a 256 < "$ARCHIVE" | cut -d ' ' -f 1)
+  [ -z "$ENGINE" ] || [ "$SUM" != "$ENGINE" ] || DIGEST=$ENGINE
+  [ "$SUM" = "$DIGEST" ] ||
     target_error "CEF archive SHA-256 mismatch for $PLATFORM."
   tar -xjf "$ARCHIVE" -C "$STAGE" "$NAME/Release/$FRAMEWORK" "$NAME/LICENSE.txt" "$NAME/CREDITS.html"
   rm -f "$ARCHIVE"
